@@ -1,13 +1,19 @@
 // 统一请求封装：自动带 token、统一错误提示、401 引导重新登录。
-// 静态页阶段把请求落到 @/mock/router（浏览器内存 Mock 路由），页面里的 get/post 调用与原型一致；
-// 接 drone-dispatch-server 时只改本文件的 transport 实现，页面无需改动。
+//
+// 数据来源由 VITE_API_MODE 决定（见 config/env.ts）：
+//   mock —— 全部落到 @/mock/router（浏览器内存渲染，clone 即跑）
+//   real —— 先问 @/services/backend「这个 url 后端有没有」：
+//           有 → 真调 drone-dispatch-server；没有 → 仍然回落到内存 mock。
+//   页面代码不关心这件事，它们照旧写 /config/pricing、/orders…
+//
+// 为什么用「后端有才走真」而不是把整站切到真接口：后端的订单/咨询还在 roadmap 阶段 3，
+// 一刀切会让下单、咨询这些还没后端的流程直接断掉。反过来按接口逐个接，才能一边联调一边保持可用。
 //
 // 登录相关：本文件不做登录编排（避免 request ↔ auth ↔ store 循环引用），
-// 401 只负责「清干净本地登录态 + 把用户带到登录页」，真实微信授权的发起交给
-// services/auth.ts（登录页在微信内会自动承接）。登录页已在栈顶时不再重复跳转，防止死循环。
-import { mockRequest } from '@/mock/router'
+// 401 只负责「清干净本地登录态 + 把用户带到登录页」，真实微信授权的发起交给 services/auth.ts。
 import { store } from '@/store'
-import { API_BASE, API_MODE } from '@/config/env'
+import { API_MODE } from '@/config/env'
+import { planOf, callBackend, callMock } from '@/services/backend'
 
 export interface ApiError {
   code?: number
@@ -48,61 +54,40 @@ function hideToastSafely(): void {
 }
 
 /**
- * 走后端（VITE_API_MODE=real）时必须由后端完成的接口：
- * 微信网页授权拿到的 code 只能在后端用 AppSecret 换 openid（浏览器里做会泄露密钥，且微信接口不允许跨域）；
- * 手机号验证码也只能由后端校验。其余业务接口仍走内存 mock —— 后端业务接口还没实现，
- * 只有「认人」这几步必须真，所以这里按路径白名单放行，而不是把整个站点切到后端。
- *
- * 注意：判断依据是 API_MODE，不是 WX_AUTH_MODE。两者可以不同：
- * 「真后端 + 模拟微信」是合法组合（服务端没配微信时走手机号验证码），
- * 「模拟后端 + 真微信」不可能发生（code 换不出 openid）。
+ * 把后端信封归一成 mock 的形状，让页面侧的错误分支只写一套：
+ * 后端 { code: 200, message } → { code: 0, msg }
+ * 后端未认证 401（管理端信封）与用户端拦截器的 40100 语义相同，统一收口到 40100。
  */
-const REAL_WX_APIS = ['/auth/wechat-login', '/auth/sms/', '/user/wechat-profile', '/user/bind-']
+function normalize(env: any): any {
+  if (!env) return env
+  if (env.msg == null && env.message != null) env.msg = env.message
+  if (env.code === 200) env.code = 0
+  if (env.code === 401) env.code = 40100
+  return env
+}
 
 /**
- * 后端把用户端接口统一放在 /api/h5 下，与 /api/auth（管理端账号密码登录）分开，避免同名路径互相踩。
- * 页面里的调用地址沿用 mock 的写法（/auth/...、/user/...），只在这里加前缀，页面不用关心两套路由的差异。
+ * real 模式下后端不可用（没启动 / 网关错 / 5xx）时的兜底。
+ * 刻意回落而不是直接报错：页面大多 .catch(() => {})，硬报错只会让首页价格、档期整块空白，
+ * 而联调阶段「后端没起」是常态。用 console.warn 明确标记，F12 里能看到哪条降级了，
+ * 也就不会把 mock 数据误当成真数据。
  */
-function realPath(url: string): string {
-  return url.startsWith('/auth/') || url.startsWith('/user/') ? '/h5' + url : url
+function fallback(method: string, url: string, data: Record<string, any>, err: any) {
+  console.warn('[后端未连通，回落内存 mock]', method, url, err && (err.msg || err.message || err))
+  return callMock(method, url, data)
 }
 
-function needRealBackend(url: string): boolean {
-  return API_MODE === 'real' && REAL_WX_APIS.some((p) => url.startsWith(p))
-}
-
-/** 与 mockRequest 同形状（{ code, msg, data }）的真实 HTTP 通道，经 vite 的 /api 代理打到后端 */
-async function httpRequest(
-  method: string,
-  url: string,
-  data: Record<string, any>,
-): Promise<{ code: number; msg?: string; data?: any }> {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
-  if (store.token) headers.Authorization = 'Bearer ' + store.token
-  const resp = await fetch(API_BASE + realPath(url), {
-    method,
-    headers,
-    body: method === 'GET' ? undefined : JSON.stringify(data),
-  })
-  let body: any = null
-  try {
-    body = await resp.json()
-  } catch {
-    /* 后端返回非 JSON（网关错误页等）时统一兜底 */
-  }
-  if (!resp.ok && !body) {
-    throw { code: resp.status, msg: 'HTTP ' + resp.status } as ApiError
-  }
-  // 后端统一信封是 { code, message, data }（管理端一直用这个字段名，成功码 200），
-  // mock 是 { code: 0, msg }。这里把两者归一，页面侧的错误提示与 401 分支只写一套。
-  if (body) {
-    if (body.msg == null && body.message != null) body.msg = body.message
-    if (body.code === 200) body.code = 0
-    // 管理端信封的未认证码是 401（HTTP 401），用户端拦截器抛的是 40100；
-    // 对 H5 来说两者语义相同，统一收口到 40100，交给下面的登录失效分支处理。
-    if (body.code === 401) body.code = 40100
-  }
-  return body
+function dispatch(method: string, url: string, data: Record<string, any>): Promise<any> {
+  if (API_MODE !== 'real') return callMock(method, url, data)
+  const plan = planOf(url)
+  if (!plan) return callMock(method, url, data)
+  return callBackend(method, plan, data, store.token)
+    .then(normalize)
+    .catch((err) => {
+      // 登录失效不能回落：否则会拿假的登录态继续跑，比直接跳登录更难查
+      if (err && err.code === 40100) return Promise.reject(err)
+      return fallback(method, url, data, err)
+    })
 }
 
 export function api<T = any>(
@@ -113,12 +98,9 @@ export function api<T = any>(
 ): Promise<T> {
   const silent = opts.silent === true
 
-  const task = needRealBackend(url)
-    ? httpRequest(method, url, data)
-    : mockRequest(method, url, data)
-
-  return task.then(
-    (res) => {
+  return dispatch(method, url, data).then(
+    (res: any) => {
+      if (!res) return res as T
       if (res.code === 0) return res.data as T
       if (res.code === 40100) {
         // 登录凭证失效：内存与 storage 都要清，否则会出现「界面还显示已登录、请求却一直被拒」

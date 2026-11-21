@@ -23,15 +23,15 @@ export const WX_REDIRECT_URI = import.meta.env.VITE_WX_REDIRECT_URI || ''
 
 // ── 数据来源（与「微信授权真不真」解耦）──
 // mock：请求落到浏览器内存 Mock 路由，不需要后端参与，clone 即跑；
-// real：认人接口（登录 / 换资料 / 绑定）走 drone-dispatch-server，其余业务接口仍走内存 mock。
+// real：按接口逐个交给 drone-dispatch-server —— 后端已实现的（认人 / 报价 / 档期）真调，
+//       尚未实现的（订单 / 咨询 / 品牌档案 / 场地）自动回落到内存 mock。路由判断在 services/backend.ts。
 // 不配时跟随 WX_AUTH_MODE，老配置行为不变。
 //
 // 为什么要拆成两个开关：微信授权需要「每人自己的 AppID + 自己的网页授权域名」，
 // 别人 clone 之后必然配不出来；而「真后端 + 手机号验证码」不需要任何微信资质。
 // 把两者绑在同一个开关上，等于把那条不需要资质的路也堵死了 —— 只剩「纯演示」和「必须搞微信」两档。
-export const API_MODE = (
-  import.meta.env.VITE_API_MODE || (WX_AUTH_MODE === 'real' ? 'real' : 'mock')
-) as 'mock' | 'real'
+export const API_MODE = (import.meta.env.VITE_API_MODE ||
+  (WX_AUTH_MODE === 'real' ? 'real' : 'mock')) as 'mock' | 'real'
 
 export const env = {
   APP_ENV,
