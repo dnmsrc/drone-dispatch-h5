@@ -3,7 +3,7 @@
 // 刷新页面 = 内存恢复种子数据；不连后端、不落库。
 import fixtures from './fixtures.json'
 import { avatar, photo } from './media'
-import { MOCK_DELAY } from '@/config/env'
+import { API_MODE, MOCK_DELAY } from '@/config/env'
 
 type Json = Record<string, any>
 
@@ -111,6 +111,16 @@ function currentUser(): Json | null {
     /* ignore */
   }
   if (!token || !user) return null
+
+  // 数据走后端时（VITE_API_MODE=real），身份由 drone-dispatch-server 签发，用户 id 是数据库主键，
+  // 浏览器里的 mock 账号表里根本不存在这个人。此时若仍按 mock 账号表去校验，会一路走到下面的
+  // 「追不到主账号就当未登录」，顺手把 token / user 清掉 —— 表现就是「登录明明成功了，
+  // 一刷新又回到登录页」。微信授权登录因为用户从没进过 mock 账号表，必中这个坑。
+  if (API_MODE === 'real') {
+    db.user = user
+    return db.user
+  }
+
   // storage 里的登录用户可能是合并前的旧身份（另一端刚把两个账号并了）：
   // 追不到主账号就当未登录处理，而不是带着一个查不到订单的 id 继续跑
   const live = liveAccount(user)
