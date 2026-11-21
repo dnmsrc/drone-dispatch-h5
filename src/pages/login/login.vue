@@ -84,7 +84,9 @@
            「绕过微信、另建一个账号」的口子，双账号 / 双草稿就是这么来的 -->
       <view v-else class="sms-card">
         <text class="sms-title">{{ backendOnly ? '手机号登录' : '手机号登录（演示）' }}</text>
-        <text class="sms-sub">{{ backendOnly ? '本机后端未启用微信登录，先用手机号验证码进入。' : '正式环境没有这个入口。' }}</text>
+        <text class="sms-sub">{{
+          backendOnly ? '本机后端未启用微信登录，先用手机号验证码进入。' : '正式环境没有这个入口。'
+        }}</text>
         <view class="field">
           <input
             v-model="phone"

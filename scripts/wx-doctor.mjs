@@ -125,11 +125,14 @@ line('▶', `${tier} · ${TIER_TITLE[tier]}`)
 line(
   '·',
   `VITE_API_MODE      = ${apiMode}` +
-    (fe.VITE_API_MODE ? `   (来自 ${feSource.VITE_API_MODE})` : '   (未配置 → 跟随 VITE_WX_AUTH_MODE)'),
+    (fe.VITE_API_MODE
+      ? `   (来自 ${feSource.VITE_API_MODE})`
+      : '   (未配置 → 跟随 VITE_WX_AUTH_MODE)'),
 )
 line(
   '·',
-  `VITE_WX_AUTH_MODE  = ${wxRaw}` + (wxEffective !== wxRaw ? ` → 实际生效 mock（未配置 AppID）` : ''),
+  `VITE_WX_AUTH_MODE  = ${wxRaw}` +
+    (wxEffective !== wxRaw ? ` → 实际生效 mock（未配置 AppID）` : ''),
 )
 if (tier === 'B') {
   notes.push(
@@ -190,7 +193,10 @@ if (tier === 'A') {
     )
   }
   if (tier === 'C') {
-    line(beEnabled ? '✔' : '✘', `APP_WECHAT_ENABLED = ${beEnabled ? 'true' : '(未设置 → 默认 false)'}`)
+    line(
+      beEnabled ? '✔' : '✘',
+      `APP_WECHAT_ENABLED = ${beEnabled ? 'true' : '(未设置 → 默认 false)'}`,
+    )
     line(beAppId ? '✔' : '✘', `WX_APP_ID          = ${mask(beAppId)}`)
     line(beSecret ? '✔' : '✘', `WX_APP_SECRET      = ${beSecret ? mask(beSecret) : '(未设置)'}`)
 
@@ -333,10 +339,16 @@ if (blocks.length === 0) {
   } else if (tier === 'B') {
     console.log('  下一步：起后端 → 打开站点 → 登录页直接用手机号 + 固定验证码（默认 123456）')
     console.log(`  本机演示验证码：${beSmsCode}（APP_SMS_DEMO_EXPOSE=true 时页面上会直接提示）`)
-    console.log('  验证落库：SELECT id, phone, nickname, created_at FROM users ORDER BY id DESC LIMIT 5;')
-    console.log('  想升级到 C 层（真微信）：申请测试号 → 内网穿透 → 填网页授权域名，见 docs/测试号快速跑通.md')
+    console.log(
+      '  验证落库：SELECT id, phone, nickname, created_at FROM users ORDER BY id DESC LIMIT 5;',
+    )
+    console.log(
+      '  想升级到 C 层（真微信）：申请测试号 → 内网穿透 → 填网页授权域名，见 docs/测试号快速跑通.md',
+    )
   } else {
-    console.log('  下一步：手机微信扫码访问站点 → 点「立即预约」→ 确认卡点允许 → 应回到原页且已登录')
+    console.log(
+      '  下一步：手机微信扫码访问站点 → 点「立即预约」→ 确认卡点允许 → 应回到原页且已登录',
+    )
     console.log('  验证用 SQL：SELECT id, openid, nickname FROM users ORDER BY id DESC LIMIT 5;')
   }
 } else {
