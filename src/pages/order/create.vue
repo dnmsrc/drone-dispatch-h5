@@ -126,7 +126,7 @@
         <Calendar
           :value="form.performDate"
           :schedule="scheduleMap"
-          :window-days="60"
+          :window-days="bookingWindow"
           @select="onDate"
         />
         <view class="slots card">
@@ -295,6 +295,9 @@ const addons = ref<Addon[]>([])
 const patterns = ref<Pattern[]>([])
 const venues = ref<Venue[]>([])
 const dailyLimit = ref(3)
+// 可预约窗口（天）：以后端档期配置为准（GET /api/schedule/public 的 bookingWindowDays）。
+// 之前写死 60，后端只允许查未来 30 天内的档期，请求直接被拒 → 日历拿不到任何档期，全月都显示可约。
+const bookingWindow = ref(60)
 const scheduleMap = ref<Record<string, DaySchedule>>({})
 const scrollTop = ref(0)
 
@@ -344,8 +347,9 @@ onLoad(() => {
     form.droneCount = draft.droneCount
   }
   store.draft = null
-  loadPricing()
-  loadSchedule()
+  // 先拿配置（含后端 bookingWindowDays），再按这个窗口查档期：
+  // 顺序反了就会用默认 60 天去请求，被后端拒掉。
+  loadPricing().then(loadSchedule)
 })
 
 function dotCount(d: number): number {
@@ -369,7 +373,7 @@ function addonDesc(k: string): string {
   )
 }
 
-function loadPricing(): void {
+function loadPricing(): Promise<void> {
   const apply = (d: Record<string, any>) => {
     store.pricing = d
     pricing.value = d.priceRules
@@ -379,20 +383,24 @@ function loadPricing(): void {
     patterns.value = d.priceRules.patterns
     venues.value = d.venues
     dailyLimit.value = d.dailyLimit
+    if (d.bookingWindowDays) bookingWindow.value = d.bookingWindowDays
     // 时段不再取自计价规则（time_slot 字典已停用），改用档期 openSlots，见 availableSlots
   }
-  if (store.pricing) apply(store.pricing)
-  else
-    get<Record<string, any>>('/config/pricing')
-      .then(apply)
-      .catch(() => {})
+  if (store.pricing) {
+    apply(store.pricing)
+    return Promise.resolve()
+  }
+  return get<Record<string, any>>('/config/pricing')
+    .then(apply)
+    .catch(() => {})
 }
 
 function loadSchedule(): void {
   const pad = (n: number) => String(n).padStart(2, '0')
   const fmt = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
   const from = fmt(new Date())
-  const to = fmt(new Date(Date.now() + 60 * 86400000))
+  // 区间必须落在后端允许的窗口内，否则整批档期被拒（响应 code=400「只能查询未来 30 天内的档期」）
+  const to = fmt(new Date(Date.now() + bookingWindow.value * 86400000))
   get<{ days: DaySchedule[] }>(`/schedule?from=${from}&to=${to}`)
     .then((d) => {
       const map: Record<string, DaySchedule> = {}

@@ -94,11 +94,20 @@ const SLOT_LABEL: Record<string, string> = {
 // 运营在后台「档期管理」里配置的每日可接单时段（整点区间）：{ '2026-11-20': ['19:00-20:00'] }
 const slotsByDate = ref<Record<string, string[]>>({})
 const schTick = ref(0)
+// 可预约窗口（天）：后端 /api/schedule/public 只接受「未来 30 天内」，超过直接拒整批请求。
+// 日历窗口必须跟它一致，否则 30 天以后的日子会显示可约、实际却没有任何档期配置。
+// 优先取后端 bookingWindowDays（随 /config/pricing 一起返回），拿不到按后端上限 30 兜底。
+const bookingWindow = ref(Number(store.pricing?.bookingWindowDays) || 30)
 
 const days = computed(() => {
   // 依赖 schTick，后台档期到位后日历自动重算（静态阶段档期来自 Mock 路由）
   void schTick.value
-  return calendarDays({ venue, drones: need.droneCount, slotsByDate: slotsByDate.value as any })
+  return calendarDays({
+    venue,
+    drones: need.droneCount,
+    slotsByDate: slotsByDate.value as any,
+    windowDays: bookingWindow.value,
+  })
 })
 
 // 日级天气：填报页只给「这一天大致是什么天」，不再逐小时列 19/20/21 的天气与温度
@@ -177,7 +186,7 @@ function prefetchSchedule() {
   const pad = (n: number) => String(n).padStart(2, '0')
   const fmt = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
   const from = fmt(new Date())
-  const to = fmt(new Date(Date.now() + 62 * 86400000))
+  const to = fmt(new Date(Date.now() + bookingWindow.value * 86400000))
   getSilent(`/schedule?from=${from}&to=${to}`)
     .then((d: any) => {
       if (!d || !Array.isArray(d.days)) return
