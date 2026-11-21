@@ -7,7 +7,7 @@
 // services/auth.ts（登录页在微信内会自动承接）。登录页已在栈顶时不再重复跳转，防止死循环。
 import { mockRequest } from '@/mock/router'
 import { store } from '@/store'
-import { API_BASE, WX_AUTH_MODE } from '@/config/env'
+import { API_BASE, API_MODE } from '@/config/env'
 
 export interface ApiError {
   code?: number
@@ -48,9 +48,14 @@ function hideToastSafely(): void {
 }
 
 /**
- * 真实模式（VITE_WX_AUTH_MODE=real）下必须由后端完成的接口：
- * 微信网页授权拿到的 code 只能在后端用 AppSecret 换 openid（浏览器里做会泄露密钥，且微信接口不允许跨域）。
- * 其余业务接口仍走内存 mock —— 静态页阶段不需要整站后端，只有「认人」这两步必须真。
+ * 走后端（VITE_API_MODE=real）时必须由后端完成的接口：
+ * 微信网页授权拿到的 code 只能在后端用 AppSecret 换 openid（浏览器里做会泄露密钥，且微信接口不允许跨域）；
+ * 手机号验证码也只能由后端校验。其余业务接口仍走内存 mock —— 后端业务接口还没实现，
+ * 只有「认人」这几步必须真，所以这里按路径白名单放行，而不是把整个站点切到后端。
+ *
+ * 注意：判断依据是 API_MODE，不是 WX_AUTH_MODE。两者可以不同：
+ * 「真后端 + 模拟微信」是合法组合（服务端没配微信时走手机号验证码），
+ * 「模拟后端 + 真微信」不可能发生（code 换不出 openid）。
  */
 const REAL_WX_APIS = ['/auth/wechat-login', '/auth/sms/', '/user/wechat-profile', '/user/bind-']
 
@@ -63,7 +68,7 @@ function realPath(url: string): string {
 }
 
 function needRealBackend(url: string): boolean {
-  return WX_AUTH_MODE === 'real' && REAL_WX_APIS.some((p) => url.startsWith(p))
+  return API_MODE === 'real' && REAL_WX_APIS.some((p) => url.startsWith(p))
 }
 
 /** 与 mockRequest 同形状（{ code, msg, data }）的真实 HTTP 通道，经 vite 的 /api 代理打到后端 */

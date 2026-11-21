@@ -79,11 +79,12 @@
         </view>
       </view>
 
-      <!-- ③ 手机号验证码：只在演示环境（mock）保留，正式环境不出现 —— 否则它会是
+      <!-- ③ 手机号验证码：纯演示环境用来快速进页面；真后端且服务端未启用微信时，
+           这是唯一可用通道。正式环境（真微信可用）仍然不出现 —— 否则它会是
            「绕过微信、另建一个账号」的口子，双账号 / 双草稿就是这么来的 -->
       <view v-else class="sms-card">
-        <text class="sms-title">手机号登录（演示）</text>
-        <text class="sms-sub">正式环境没有这个入口。</text>
+        <text class="sms-title">{{ backendOnly ? '手机号登录' : '手机号登录（演示）' }}</text>
+        <text class="sms-sub">{{ backendOnly ? '本机后端未启用微信登录，先用手机号验证码进入。' : '正式环境没有这个入口。' }}</text>
         <view class="field">
           <input
             v-model="phone"
@@ -111,7 +112,7 @@
           {{ submitting ? '登录中…' : '登录' }}
         </button>
         <text v-if="demoCode" class="sms-note">演示环境：验证码固定为 {{ demoCode }}</text>
-        <view class="alt" @click="view = inWechat ? 'wx' : 'qr'">
+        <view v-if="!backendOnly" class="alt" @click="view = inWechat ? 'wx' : 'qr'">
           <text class="alt-text">{{ inWechat ? '返回微信授权登录' : '返回扫码登录' }}</text>
         </view>
       </view>
@@ -132,7 +133,7 @@
 // ② 微信外 + 正式环境：只展示「扫码登录」引导（二维码 / 可复制链接）。
 //    浏览器里发不了微信网页授权，所以不在浏览器里另立登录通道 —— 身份动作全部回到微信里做，
 //    账号才会唯一（同一 openid），不会出现「微信一个账号、浏览器手机号又一个账号」的双草稿。
-// ③ 手机号验证码：仅演示环境（mock）保留，正式环境不出现。
+// ③ 手机号验证码：纯演示环境给一次性账号；真后端但服务端未启用微信时，它是唯一可用通道。
 // 三条通道登录成功后的收尾一致：写登录态 → jumpAfterLogin(redirect)。
 import { computed, onUnmounted, ref } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
@@ -151,16 +152,19 @@ import {
   loginMode,
   loginWithSms,
   sendSmsCode,
+  smsOnly,
 } from '@/services/auth'
 
 const inWechat = isWeixin()
 const realMode = loginMode() === 'real'
+// 真后端 + 微信授权不可用（服务端没开微信 / 没配 AppID）：手机号验证码是唯一能走通的通道
+const backendOnly = smsOnly()
 const loading = ref(false)
 const redirect = ref('')
 const demoAvatar = avatar('wechat-demo')
 
 // 首屏形态：微信内先给微信授权；微信外给扫码引导（页面加载即判定一次，不在形态间来回跳）
-const view = ref<'wx' | 'qr' | 'sms'>(inWechat ? 'wx' : 'qr')
+const view = ref<'wx' | 'qr' | 'sms'>(backendOnly ? 'sms' : inWechat ? 'wx' : 'qr')
 
 // ── 扫码引导（微信外）──
 // 二维码内容就是「登录页 + 目标页」：手机微信扫码 → 落在微信内的登录页 → 点一次授权即登录

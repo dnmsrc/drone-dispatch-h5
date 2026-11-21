@@ -22,7 +22,7 @@
 // - real：真实跳转微信授权（仅微信内可用）；未配置 AppID 时自动降级 mock，避免用户卡死。
 import { post, postSilent } from '@/utils/request'
 import { store, setLogin, patchUser, isLoggedIn, logout as clearSession } from '@/store'
-import { WX_APP_ID, WX_AUTH_MODE, WX_SCOPE, WX_REDIRECT_URI } from '@/config/env'
+import { API_MODE, WX_APP_ID, WX_AUTH_MODE, WX_SCOPE, WX_REDIRECT_URI } from '@/config/env'
 import { askWxAuth } from '@/services/wxAuthSheet'
 import { hideBootSplash } from '@/utils/boot'
 import * as wx from '@/utils/wechat'
@@ -121,6 +121,26 @@ export function loginMode(): LoginMode {
 /** 当前环境能否发起真实授权：real 模式 + 微信内置浏览器 */
 export function canRealLogin(): boolean {
   return loginMode() === 'real' && wx.isWeixin()
+}
+
+/**
+ * 数据是否走后端（drone-dispatch-server）。
+ * 与 loginMode() 是两个维度：可以「真后端 + 模拟微信」，但不可能「模拟后端 + 真微信」。
+ */
+export function isRealBackend(): boolean {
+  return API_MODE === 'real'
+}
+
+/**
+ * 只有手机号验证码这一条路的情形：数据走真后端，但微信授权不可用
+ * （服务端 app.wechat.enabled=false，或前端没配 AppID）。
+ *
+ * <p>这是开源/交接场景的默认落点：别人 clone 之后没有你的测试号、也没有你的域名，
+ * 微信那条走不通，但后端和数据库是真的。此时登录页必须直接给手机号验证码，
+ * 而不是显示一张点了就必然报错的模拟授权卡。
+ */
+export function smsOnly(): boolean {
+  return API_MODE === 'real' && loginMode() === 'mock'
 }
 
 /** 把「一次性 state + 意图 + 登录后回哪」暂存到 sessionStorage（地址栏参数丢了时的兜底） */
