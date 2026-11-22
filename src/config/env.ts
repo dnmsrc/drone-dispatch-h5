@@ -33,6 +33,12 @@ export const WX_REDIRECT_URI = import.meta.env.VITE_WX_REDIRECT_URI || ''
 export const API_MODE = (import.meta.env.VITE_API_MODE ||
   (WX_AUTH_MODE === 'real' ? 'real' : 'mock')) as 'mock' | 'real'
 
+// ── 开发调试：默认测试账号 ──
+// 登录页在 dev server（import.meta.env.DEV）下提供「一键登录测试账号」，
+// 免手输手机号与验证码；正式构建该常量恒为 false，此配置不会被读到。
+// 换测试号用 VITE_DEV_LOGIN_PHONE 覆盖（*.local 里配，不入库）。
+export const DEV_LOGIN_PHONE = import.meta.env.VITE_DEV_LOGIN_PHONE || '13800138000'
+
 export const env = {
   APP_ENV,
   APP_TITLE,
@@ -45,4 +51,5 @@ export const env = {
   WX_APP_ID,
   WX_SCOPE,
   WX_REDIRECT_URI,
+  DEV_LOGIN_PHONE,
 }

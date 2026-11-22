@@ -119,6 +119,16 @@
         </view>
       </view>
 
+      <!-- 开发调试：一键登录默认测试账号。仅 dev server 出现（import.meta.env.DEV 是构建期常量，
+           正式构建恒为 false，整块不渲染）；电脑浏览器调试时免扫码免验证码，点一下直接进。
+           登录动作与手机号通道同一套（发码 → 演示码回显 → 登录），后端与 mock 两边都通。 -->
+      <view v-if="isDev && view !== 'wx'" class="dev-login" @click="devQuickLogin">
+        <text class="dev-login-btn">{{
+          devSubmitting ? '测试账号登录中…' : '开发调试：一键登录测试账号'
+        }}</text>
+        <text class="dev-login-sub">{{ maskedDevPhone }} · 自动获取演示验证码，无需手输</text>
+      </view>
+
       <view class="agree">
         <text>登录即代表同意</text>
         <text class="link">《用户协议》</text>
@@ -146,6 +156,7 @@ import { store } from '@/store'
 import { get } from '@/utils/request'
 import { avatar } from '@/mock/media'
 import { isWeixin } from '@/utils/wechat'
+import { env } from '@/config/env'
 import {
   beginLogin,
   completeMockLogin,
@@ -322,6 +333,38 @@ function submitSms() {
     })
     .finally(() => {
       submitting.value = false
+    })
+}
+
+// ── 开发调试：一键登录默认测试账号 ──
+// 仅 dev server 可见（import.meta.env.DEV 是 Vite 构建期常量，正式构建恒为 false，此段连着 UI 一起消掉）。
+// 动作与手机号通道完全同构：发码（演示码随响应回显）→ 用回显码登录 → 按 redirect 回目标页。
+// 电脑浏览器调试不再需要扫码（localhost 二维码手机也扫不开）或手输 11 位手机号 + 6 位验证码。
+const isDev = !!import.meta.env.DEV
+const devPhone = env.DEV_LOGIN_PHONE
+const maskedDevPhone = devPhone.replace(/^(\d{3})\d{4}(\d{4})$/, '$1****$2')
+const devSubmitting = ref(false)
+
+function devQuickLogin() {
+  if (devSubmitting.value) return
+  devSubmitting.value = true
+  uni.showLoading({ title: '测试账号登录中…', mask: true })
+  sendSmsCode(devPhone)
+    .then((d) => loginWithSms(devPhone, d.demoCode || ''))
+    .then((resp) => {
+      uni.hideLoading()
+      uni.showToast({
+        title: resp.merged ? '已登录你之前的账号' : '测试账号登录成功',
+        icon: 'success',
+      })
+      setTimeout(() => jumpAfterLogin(redirect.value || '/pages/index/index'), 400)
+    })
+    .catch(() => {
+      uni.hideLoading()
+      /* request 层已提示失败原因；demoCode 缺失时后端会拒绝登录并给出具体提示 */
+    })
+    .finally(() => {
+      devSubmitting.value = false
     })
 }
 
@@ -630,6 +673,26 @@ onUnmounted(stopCountdown)
   font-size: var(--fs-1);
   color: var(--text-4);
   text-align: center;
+}
+/* 开发调试入口：与正式 UI 明显区分（虚线框 + 弱化色），一眼知道它不属于产品 */
+.dev-login {
+  margin-top: 34rpx;
+  padding: 22rpx 30rpx;
+  border: 2rpx dashed var(--border-2, rgba(20, 27, 61, 0.22));
+  border-radius: 18rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.dev-login-btn {
+  font-size: var(--fs-2);
+  font-weight: 600;
+  color: var(--text-2);
+}
+.dev-login-sub {
+  margin-top: 8rpx;
+  font-size: var(--fs-1);
+  color: var(--text-4);
 }
 .alt {
   margin-top: 30rpx;
