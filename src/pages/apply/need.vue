@@ -12,6 +12,7 @@
           该场地档案未实测，容量为预判；正式报价需实地勘察后确认
         </view>
         <view v-if="needOverCap" class="warn-box">超出上限 · 需重选档位</view>
+        <view v-if="!tiers.length" class="warn-box"> 报价档位暂未开放 · 请稍后再试或联系客服 </view>
         <view class="tier-grid">
           <view
             v-for="t in tiers"
@@ -46,7 +47,9 @@
         />
       </view>
 
-      <view class="sec card">
+      <!-- 停用整组 = 空数组：整卡不展示（2026-11-22 用户实测「停用表演时长后仍在」）。
+           快照镜像同理：填写当时该组就是空，恢复草稿时也照旧隐藏。 -->
+      <view v-if="durations.length" class="sec card">
         <SecHead title="表演时长" />
         <view class="seg">
           <view
@@ -134,7 +137,7 @@
         </view>
       </view>
 
-      <view class="sec card">
+      <view v-if="addons.length" class="sec card">
         <SecHead title="其它附加内容" sub="可多选" />
         <view class="addon-grid">
           <view
@@ -187,7 +190,7 @@ import StepBar from '@/components/StepBar.vue'
 import BasisPop from '@/components/BasisPop.vue'
 import SecHead from '@/components/SecHead.vue'
 import { get } from '@/utils/request'
-import { store, invalidateFrom, hydrateForPage } from '@/store'
+import { store, invalidateFrom, hydrateForPage, persistApplyNow } from '@/store'
 import type { Venue } from '@/services/venue'
 import { useAckPop } from '@/composables/useAckPop'
 import { TIERS, DURATIONS, CONTENT_MODES, SCREEN_BANDS, ADDONS } from '@/mock/engines/pricing.js'
@@ -212,19 +215,46 @@ const addons = ref<any[]>(ADDONS)
 // 计价取数与下单页同模式（pages/order/create.vue loadPricing）：缓存先渲染、随后台重取。
 // 缓存只用于「即时渲染」不再短路返回：管理端改价（如停用某时长）后回到本页必须看到最新价目，
 // 之前命中缓存直接 return，导致整个会话停留在旧价目上（2026-11-22 用户实测踩中）。
+//
+// 快照镜像（2026-11-22 用户口径）：已经填过的申请草稿保留「填写当时」的价目镜像
+// （apply.priceSnapshot），管理端后来停用/改价不漂移这张草稿的展示 ——
+// 否则会出现「填到一半回来，时长被停用、选项消失、金额对不上」的错乱。
+// 新申请（无快照）现拉最新价目，生效的同时写进快照、随草稿一起落库。
 function applyRules(d: Record<string, any> | null): void {
   const r = d && d.priceRules
   if (!r) return
+  // 快照优先：有镜像就完全按镜像渲染，本次现拉的结果不覆盖展示
+  // （现拉结果只给「没有镜像的新申请」用）。
+  const snap = apply.priceSnapshot
+  if (snap && typeof snap === 'object') {
+    if (Array.isArray(snap.tiers)) tiers.value = snap.tiers
+    if (Array.isArray(snap.durations)) durations.value = snap.durations
+    if (Array.isArray(snap.addons)) addons.value = snap.addons
+    return
+  }
   // 后端成功返回的数组如实生效，含空数组（= 管理端停用/清空该组，H5 不许再拿本地兜底顶上）；
   // 字段整体缺失只发生在 compose 的 /pricing/public 子请求失败回落 mock 时，那时才保留本地兜底。
-  if (Array.isArray(r.tiers)) tiers.value = r.tiers
-  if (Array.isArray(r.durations)) durations.value = r.durations
-  if (Array.isArray(r.addons)) addons.value = r.addons
+  let touched = false
+  if (Array.isArray(r.tiers)) {
+    tiers.value = r.tiers
+    touched = true
+  }
+  if (Array.isArray(r.durations)) {
+    durations.value = r.durations
+    touched = true
+  }
+  if (Array.isArray(r.addons)) {
+    addons.value = r.addons
+    touched = true
+  }
+  if (!touched) return
   // 草稿里存的选择被管理端停用后（如 10 分钟被关）不再存在于选项里，
   // 归位到第一个可选时长，避免页面处于「无选中、小计不含时长」的含糊状态。
   if (durations.value.length && !durations.value.some((x: any) => x.minutes === need.duration)) {
     need.duration = durations.value[0].minutes
   }
+  // 首次生效即成镜像：之后管理端再改，这张草稿仍按填写当时的价目展示。
+  apply.priceSnapshot = { tiers: tiers.value, durations: durations.value, addons: addons.value }
 }
 function refreshPricing(): void {
   // 每次进页都现拉，不缓存：价目表是管理端「计价管理」在维护的业务数据，
@@ -333,10 +363,13 @@ function next() {
   if (!gate()) return
   if (reasons.value.length) {
     store.apply.step = 5
+    // 每个下一步都立即落库（2026-11-22 口径），不等 800ms 节流
+    persistApplyNow()
     uni.navigateTo({ url: '/pages/apply/consult' })
     return
   }
   store.apply.step = 3
+  persistApplyNow()
   uni.navigateTo({ url: '/pages/apply/date' })
 }
 </script>

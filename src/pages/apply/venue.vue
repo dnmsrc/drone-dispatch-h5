@@ -83,7 +83,7 @@ import StepBar from '@/components/StepBar.vue'
 import BasisPop from '@/components/BasisPop.vue'
 import SecHead from '@/components/SecHead.vue'
 import WxAuthSheet from '@/components/WxAuthSheet.vue'
-import { store, invalidateFrom, hydrateForPage } from '@/store'
+import { store, invalidateFrom, hydrateForPage, persistApplyNow } from '@/store'
 import { requireLogin } from '@/services/auth'
 import { fetchVenues, type Venue } from '@/services/venue'
 import { useAckPop } from '@/composables/useAckPop'
@@ -164,6 +164,8 @@ function next() {
   // 选场地时触发的条款没确认完，不能进第 2 步——弹窗是阻断式，确认完才能继续。
   if (!gate()) return
   store.apply.step = 2
+  // 每个下一步都立即落库（2026-11-22 口径），不等 800ms 节流
+  persistApplyNow()
   uni.navigateTo({ url: '/pages/apply/need' })
 }
 </script>

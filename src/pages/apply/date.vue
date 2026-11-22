@@ -61,7 +61,14 @@ import StepBar from '@/components/StepBar.vue'
 import BasisPop from '@/components/BasisPop.vue'
 import SecHead from '@/components/SecHead.vue'
 import ApplyCalendar from '@/components/ApplyCalendar.vue'
-import { store, invalidateFrom, hydrateForPage, ackWeatherRisk, wxAckOf } from '@/store'
+import {
+  store,
+  invalidateFrom,
+  hydrateForPage,
+  ackWeatherRisk,
+  wxAckOf,
+  persistApplyNow,
+} from '@/store'
 import { EMPTY_VENUE, type Venue } from '@/services/venue'
 import { useAckPop } from '@/composables/useAckPop'
 import { calendarDays, dayInfo, STATUS_TEXT } from '@/mock/engines/calendar.js'
@@ -312,6 +319,8 @@ function next() {
   // 本步未确认条款 + 天气未公布的预约风险，统一在点击下一步时弹出确认。
   if (!gateWithWeather(wxNeed.value ? riskPayload.value : null)) return
   store.apply.step = 4
+  // 每个下一步都立即落库（2026-11-22 口径），不等 800ms 节流
+  persistApplyNow()
   uni.navigateTo({ url: '/pages/apply/quote' })
 }
 </script>

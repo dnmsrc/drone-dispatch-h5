@@ -119,7 +119,7 @@ import DroneLogo from '@/components/DroneLogo.vue'
 import TabBar from '@/components/TabBar.vue'
 import WxAuthSheet from '@/components/WxAuthSheet.vue'
 import { get, getSilent } from '@/utils/request'
-import { store, newApply, isLoggedIn } from '@/store'
+import { store, newApply, resetApply, isLoggedIn } from '@/store'
 import { requireLogin } from '@/services/auth'
 import { photo } from '@/mock/media'
 
@@ -229,11 +229,12 @@ async function goCreate(drones?: number) {
   startApply()
 }
 
-// 告知不是流程第一步：直接进第 1 步选场地，重大条款在点「下一步」时集中逐条确认
+// 告知不是流程第一步：直接进第 1 步选场地，重大条款在点「下一步」时集中逐条确认。
+// 开新单 = 主动放弃旧草稿：本地归零为这份新单 + 删服务端旧草稿（2026-11-22 口径）。
 function startApply() {
   const a = newApply()
   if (pendingDrones.value > 0) a.need.droneCount = pendingDrones.value
-  store.apply = a
+  resetApply(a)
   uni.navigateTo({ url: '/pages/apply/venue' })
 }
 

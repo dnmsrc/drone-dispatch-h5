@@ -10,6 +10,7 @@
 //   ✅ GET /api/schedule/public         档期（匿名，出参是 mock /schedule 的超集）
 //   ✅ GET /api/h5/venues               场地清单（匿名，6 条云南、33 个字段，见 services/venue.ts）
 //   ✅ /api/h5/auth/*、/api/h5/user/*    认人（见 services/auth.ts）
+//   ✅ /api/h5/apply-draft               申请单草稿（登录，GET/PUT/DELETE，见 store/index.ts）
 //   ⬜ /api/orders、/api/consults        roadmap 阶段 3 尚未开始
 //
 // 因此本层只接「后端有、且 H5 能直接用」的接口；其余一律回落到浏览器内存 mock。
@@ -63,6 +64,10 @@ const PROXY: Array<{ from: string; to: string }> = [
   // 后端 VenuePublicVO 的键名就是按原型引擎对齐的，只差 airspace 的大小写，
   // 值映射与 null 语义收在 services/venue.ts 的 toVenue()，页面不感知。
   { from: '/venues', to: '/h5/venues' },
+  // 申请单草稿：/apply-draft → /api/h5/apply-draft（登录，GET/PUT/DELETE）。
+  // 2026-11-22 口径：草稿不再只存浏览器 sessionStorage —— 每次改动（含每一步的「下一步」）
+  // 都 PUT 整份草稿，登录后拉一次整体覆盖本地（跨设备续填），主动放弃时 DELETE。
+  { from: '/apply-draft', to: '/h5/apply-draft' },
 ]
 
 /** 把 query 从 url 里切出来，避免拼接前缀时把 ? 弄丢或重复 */

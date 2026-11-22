@@ -3,6 +3,8 @@
 // 不在页面里各写一份。接后端后，把 hydrateTo 里的推导改成接口返回即可，页面无需改动。
 import { reactive, watch } from 'vue'
 import type { Venue } from '@/services/venue'
+import { planOf, callBackend } from '@/services/backend'
+import { API_MODE } from '@/config/env'
 import { judge } from '@/mock/engines/judge.js'
 import { quote as calcQuote } from '@/mock/engines/pricing.js'
 import { calendarDays, dayInfo } from '@/mock/engines/calendar.js'
@@ -43,6 +45,12 @@ export interface ApplyDraft {
   dispatch: Record<string, any> | null
   contract: Record<string, any> | null
   payment: Record<string, any> | null
+  /**
+   * 价目快照（镜像）：第一次拉到计价接口时固化 { tiers, durations, addons }，
+   * 随草稿落库。已填的申请保留「填写当时」的价目展示，管理端后来停用/改价不漂移
+   * （2026-11-22 用户口径）；新申请无快照，每次现拉最新价目。
+   */
+  priceSnapshot?: Record<string, any> | null
 }
 
 // 草稿按「会话」存：演示中途 F5 能恢复，关掉标签页 / 换一次演示则重新开始。
@@ -124,8 +132,128 @@ export function setVenues(list: Venue[]): void {
   store.venues = Array.isArray(list) ? list : []
 }
 
-// 任何页面改草稿都写回，不依赖每页各自记得存（deep watch）
-watch(store, (v) => saveApply(v.apply), { deep: true })
+// 任何页面改草稿都写回，不依赖每页各自记得存（deep watch）。
+// 2026-11-22 用户口径：草稿不再只存 sessionStorage —— 登录态下每次改动都 PUT 到
+// /apply-draft（每一步点「下一步」写 step 也会触发），用户主动放弃才 DELETE。
+// 服务端只做原样存取（payload 是申请单全量状态的 JSON 镜像，含价目快照），
+// 登录后 restoreApplyFromServer() 拉一次整体覆盖本地，跨设备续填。
+watch(
+  store,
+  (v) => {
+    saveApply(v.apply)
+    schedulePersist(v.apply)
+  },
+  { deep: true },
+)
+
+/* ── 草稿落库（登录态）：节流合并高频改动，离开/提交前用 persistApplyNow 兜底 ── */
+
+let persistTimer: ReturnType<typeof setTimeout> | null = null
+
+/** 登录态判断收口在这里，避免 store ↔ auth 循环引用（token 直接读 store / storage） */
+function hasToken(): boolean {
+  if (store.token) return true
+  try {
+    const t = typeof uni !== 'undefined' && uni.getStorageSync ? uni.getStorageSync('token') : ''
+    if (t) store.token = t
+  } catch {
+    /* ignore */
+  }
+  return !!store.token
+}
+
+/** 草稿落库/恢复/删除统一走真实后端：mock 模式（纯演示）没有这个概念，直接跳过 */
+function draftBackendPlan() {
+  if (API_MODE !== 'real') return null
+  return planOf('/apply-draft')
+}
+
+/** 把整份草稿 PUT 到服务端。静默失败：落库是增强，不该打断填写流程。 */
+async function persistApply(a: ApplyDraft): Promise<void> {
+  if (!hasToken()) return
+  const plan = draftBackendPlan()
+  if (!plan) return
+  try {
+    await callBackend('PUT', plan, { payload: JSON.stringify(a) }, store.token)
+  } catch (e) {
+    console.warn('[草稿落库失败，本地仍保留]', e)
+  }
+}
+
+/** 节流 800ms：输入框逐字、连续点选都合并成一次 PUT */
+let suppressPersist = false
+
+function schedulePersist(a: ApplyDraft): void {
+  // resetApply / restoreApplyFromServer 整体替换 store.apply 那一轮 watch 不落库：
+  // 前者刚 DELETE 过，节流 PUT 会把空草稿重新插回服务端；后者内容就是刚拉回来的，重发无意义。
+  // 标志无论登录与否都消费掉，避免未登录时残留、登录后误吞下一次真实改动。
+  if (suppressPersist) {
+    suppressPersist = false
+    return
+  }
+  if (!hasToken()) return
+  if (persistTimer) clearTimeout(persistTimer)
+  persistTimer = setTimeout(() => {
+    persistTimer = null
+    persistApply(a)
+  }, 800)
+}
+
+/** 立即落库（不等节流）：提交申请单、退出登录等「不能丢最后一段」的时机调用 */
+export function persistApplyNow(): void {
+  if (persistTimer) {
+    clearTimeout(persistTimer)
+    persistTimer = null
+  }
+  persistApply(store.apply)
+}
+
+/**
+ * 登录后拉服务端草稿：非空则整体覆盖本地（跨设备续填 / 换设备恢复的唯一直源）。
+ * 没有服务端草稿（data 为 null）时保留本地，不动。
+ * 覆盖前清掉未发出的节流 PUT，避免旧草稿把刚拉回来的覆盖掉。
+ */
+export async function restoreApplyFromServer(): Promise<void> {
+  if (!hasToken()) return
+  const plan = draftBackendPlan()
+  if (!plan) return
+  try {
+    const env = await callBackend('GET', plan, {}, store.token)
+    if (!env || env.code !== 0 || !env.data || !env.data.payload) return
+    const d = JSON.parse(env.data.payload)
+    if (!d || typeof d !== 'object') return
+    if (persistTimer) {
+      clearTimeout(persistTimer)
+      persistTimer = null
+    }
+    suppressPersist = true
+    store.apply = Object.assign(newApply(), d)
+    saveApply(store.apply)
+  } catch (e) {
+    console.warn('[草稿恢复失败，保留本地]', e)
+  }
+}
+
+/**
+ * 用户主动放弃当前申请（重新申请 / 退出登录 / 首页开新单）：删服务端草稿 + 本地归零。
+ * 与「store.apply = newApply()」的直接赋值区分开：后者不删服务端（登录恢复还会回来）。
+ * 传 next 时归零为那份新草稿（首页带架次开新单的口子），否则归零为空白。
+ * DELETE 是幂等的，未登录 / 后端未连通时静默跳过，本地照常归零。
+ */
+export function resetApply(next?: ApplyDraft): void {
+  if (persistTimer) {
+    clearTimeout(persistTimer)
+    persistTimer = null
+  }
+  if (hasToken()) {
+    const plan = draftBackendPlan()
+    if (plan) {
+      callBackend('DELETE', plan, {}, store.token).catch(() => {})
+    }
+  }
+  suppressPersist = true
+  store.apply = next || newApply()
+}
 
 /** 步骤号 → 页面名（与 src/pages/apply 下的文件名一致） */
 export const APPLY_PAGES = [
@@ -412,6 +540,9 @@ export function setLogin(token: string, user: MockUser): void {
   store.user = user
   uni.setStorageSync('token', token)
   uni.setStorageSync('user', user)
+  // 登录态落地后拉服务端草稿（跨设备续填，2026-11-22 口径）；绑定身份合并到
+  // 另一个账号时也会走到这里 —— 草稿跟账号走，重拉一次同样是正确语义。
+  restoreApplyFromServer()
 }
 
 /**
@@ -425,12 +556,13 @@ export function patchUser(patch: Partial<MockUser>): void {
 }
 
 export function logout(): void {
+  // 退出 = 这一段演示结束：草稿也跟着清（2026-11-22 口径：退出登录是用户主动放弃）。
+  // resetApply 要在清 token 之前调 —— DELETE 草稿需要带登录态，清了就发不出去了。
+  resetApply()
   store.token = ''
   store.user = null
   uni.removeStorageSync('token')
   uni.removeStorageSync('user')
-  // 退出 = 这一段演示结束：草稿也跟着清，下一个登录的人不该看到上一个会话的申请单
-  store.apply = newApply()
   const s = storeSpace()
   if (s) {
     try {

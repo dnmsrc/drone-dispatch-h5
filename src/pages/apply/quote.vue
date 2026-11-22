@@ -105,7 +105,7 @@ import StepBar from '@/components/StepBar.vue'
 import BasisPop from '@/components/BasisPop.vue'
 import SecHead from '@/components/SecHead.vue'
 import EntryChip from '@/components/EntryChip.vue'
-import { store, hydrateForPage } from '@/store'
+import { store, hydrateForPage, persistApplyNow } from '@/store'
 import { EMPTY_VENUE, type Venue } from '@/services/venue'
 import { useAckPop } from '@/composables/useAckPop'
 import { quote as calcQuote } from '@/mock/engines/pricing.js'
@@ -157,6 +157,8 @@ const { pop, gate, open } = useAckPop()
 function next() {
   if (!gate()) return
   store.apply.step = 5
+  // 每个下一步都立即落库（2026-11-22 口径），不等 800ms 节流
+  persistApplyNow()
   uni.navigateTo({ url: '/pages/apply/consult' })
 }
 </script>

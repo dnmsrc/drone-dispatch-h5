@@ -199,7 +199,8 @@ import WxAuthSheet from '@/components/WxAuthSheet.vue'
 import {
   store,
   hydrateForPage,
-  newApply,
+  resetApply,
+  persistApplyNow,
   restoreFromConsult,
   setConsult,
   isLoggedIn,
@@ -456,6 +457,8 @@ async function confirmDispatch() {
 
 function goContract() {
   store.apply.step = 6
+  // 每个下一步都立即落库（2026-11-22 口径），不等 800ms 节流
+  persistApplyNow()
   uni.navigateTo({ url: '/pages/apply/contract' })
 }
 
@@ -465,7 +468,8 @@ function restart() {
     content: '将回到第 1 步重新填写，这张单不会被翻新；确认要重新申请吗？',
     success: (r: any) => {
       if (!r.confirm) return
-      store.apply = newApply()
+      // 主动放弃：本地草稿归零 + 删服务端草稿（2026-11-22 口径，直接赋值不删服务端）
+      resetApply()
       uni.navigateTo({ url: '/pages/apply/venue' })
     },
   })

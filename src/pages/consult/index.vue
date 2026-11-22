@@ -102,7 +102,7 @@ import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import NavBar from '@/components/NavBar.vue'
 import WxAuthSheet from '@/components/WxAuthSheet.vue'
-import { store, newApply, restoreFromConsult, isLoggedIn } from '@/store'
+import { store, resetApply, restoreFromConsult, isLoggedIn } from '@/store'
 import { beginLogin, requireLogin } from '@/services/auth'
 import { getSilent } from '@/utils/request'
 import { isActive, fmtStamp } from '@/mock/engines/consult.js'
@@ -173,7 +173,8 @@ function reapply() {
     content: '将回到第 1 步重新填写，原来那张单不会被翻新；确认重新申请吗？',
     success: (r) => {
       if (!r.confirm) return
-      store.apply = newApply()
+      // 主动放弃：本地草稿归零 + 删服务端草稿（2026-11-22 口径，直接赋值不删服务端）
+      resetApply()
       uni.navigateTo({ url: '/pages/apply/venue' })
     },
   })
@@ -184,10 +185,10 @@ function goLogin() {
 }
 
 // 空态的「去预约表演」直接进预约表单，不要绕回首页（原来 reLaunch 首页，用户还得再点一次）。
-// 空态说明还没有咨询单，草稿也一并重置，从第 1 步重新开始。
+// 空态说明还没有咨询单，草稿也一并重置（含删服务端草稿），从第 1 步重新开始。
 function goApply() {
   if (!requireLogin('/pages/apply/venue')) return
-  store.apply = newApply()
+  resetApply()
   uni.navigateTo({ url: '/pages/apply/venue' })
 }
 
