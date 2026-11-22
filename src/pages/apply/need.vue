@@ -58,7 +58,7 @@
           >
             <text class="seg-name">{{ d.minutes }} 分钟</text>
             <text class="seg-price">{{
-              d.rate ? '+' + Math.round(d.rate * 100) + '%' : '含在基础价'
+              d.extra ? '+' + d.extra.toLocaleString() : '含在基础价'
             }}</text>
           </view>
         </view>
@@ -149,7 +149,7 @@
             ></view>
             <text class="addon-name">{{ a.label }}</text>
             <text class="addon-price">+¥{{ a.price.toLocaleString() }}</text>
-            <text class="addon-desc">{{ a.desc }}</text>
+            <text v-if="a.desc" class="addon-desc">{{ a.desc }}</text>
           </view>
         </view>
       </view>
@@ -180,11 +180,12 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import NavBar from '@/components/NavBar.vue'
 import StepBar from '@/components/StepBar.vue'
 import BasisPop from '@/components/BasisPop.vue'
 import SecHead from '@/components/SecHead.vue'
+import { get } from '@/utils/request'
 import { store, invalidateFrom, hydrateForPage } from '@/store'
 import type { Venue } from '@/services/venue'
 import { useAckPop } from '@/composables/useAckPop'
@@ -198,11 +199,35 @@ const need = apply.need
 // 第 2 步的场地由 hydrateForPage 兜底补齐（冷进入 / 回看时取缓存里的第一个）。
 // 拿不到就是 null：本页会提示「尚未选择场地」，容量与判定按「待勘察」处理，不编造结论。
 const venue = (apply.venue || null) as Venue | null
-const tiers = TIERS
-const durations = DURATIONS
+// 档位/时长/附加服务从计价接口取（管理端「计价管理」维护，GET /config/pricing 内部聚合
+// 后端 /api/pricing/public）：本地常量只作接口失败时的兜底，保证页面不空白。
+// 内容复杂度系数（modes/bands）后端计价无对应分组，属 H5 判定引擎本地规则，不走接口。
+const tiers = ref<any[]>(TIERS)
+const durations = ref<any[]>(DURATIONS)
 const modes = CONTENT_MODES
 const bands = SCREEN_BANDS
-const addons = ADDONS
+const addons = ref<any[]>(ADDONS)
+
+// 计价取数与下单页同模式（pages/order/create.vue loadPricing）：store 缓存优先，未命中再请求。
+function applyRules(d: Record<string, any> | null): void {
+  const r = d && d.priceRules
+  if (!r) return
+  if (Array.isArray(r.tiers) && r.tiers.length) tiers.value = r.tiers
+  if (Array.isArray(r.durations) && r.durations.length) durations.value = r.durations
+  if (Array.isArray(r.addons) && r.addons.length) addons.value = r.addons
+}
+onMounted(() => {
+  if (store.pricing) {
+    applyRules(store.pricing)
+    return
+  }
+  get<Record<string, any>>('/config/pricing')
+    .then((d) => {
+      store.pricing = d
+      applyRules(d)
+    })
+    .catch(() => {})
+})
 
 // 输入框保留用户的原始字符串：失焦 / 下一步才写回草稿，避免边输边触发下游重算。
 const audienceInput = ref(String(need.audience || ''))
@@ -220,8 +245,8 @@ const reasons = computed(() => (judgment.value ? judgment.value.consultReasons :
 const needOverCap = computed(() => cap.value !== null && need.droneCount > cap.value)
 
 const subtotal = computed(() => {
-  const t = tiers.find((x: any) => x.drones === need.droneCount) || tiers[0]
-  const d = durations.find((x: any) => x.minutes === need.duration)
+  const t = tiers.value.find((x: any) => x.drones === need.droneCount) || tiers.value[0]
+  const d = durations.value.find((x: any) => x.minutes === need.duration)
   const m = modes.find((x: any) => x.key === need.contentMode) || modes[0]
   let rate = m.rate
   if (m.key !== 'template') {
@@ -233,12 +258,13 @@ const subtotal = computed(() => {
     else if (m.key === 'matrix' && need.matrix === 2) rate = Math.max(rate, 0.6)
     rate = Math.min(rate, 1.5)
   }
-  let total = Math.round(t.price * (1 + (d ? d.rate : 0)) + t.price * rate)
+  // 时长加价用金额口径（后端 durations.extra，与下单页一致）；内容复杂度仍是本地引擎系数
+  let total = (t.price || 0) + (d ? d.extra || 0 : 0) + t.price * rate
   for (const k of need.addons) {
-    const a = addons.find((x: any) => x.key === k)
+    const a = addons.value.find((x: any) => x.key === k)
     if (a) total += a.price
   }
-  return total
+  return Math.round(total)
 })
 
 function fits(drones: number) {
