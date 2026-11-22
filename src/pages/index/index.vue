@@ -248,12 +248,9 @@ function reApply() {
 }
 
 onShow(() => {
-  // 缓存先渲染、随后台重取：管理端改价后回到首页要看到最新价目，
-  // 之前命中缓存就不再请求，长会话会一直停留在旧价目上（同 need.vue / create.vue 的修法）。
-  if (store.pricing) tiers.value = store.pricing.priceRules.tiers
+  // 每次进页都现拉，不缓存：首页价目横幅以管理端「计价管理」维护的接口为准
   get('/config/pricing')
     .then((d: { priceRules: { tiers: Tier[] } }) => {
-      store.pricing = d
       tiers.value = d.priceRules.tiers
     })
     .catch(() => {})

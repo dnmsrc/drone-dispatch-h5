@@ -110,8 +110,7 @@ function saveApply(a: ApplyDraft) {
 export const store = reactive({
   token: '',
   user: null as MockUser | null,
-  profile: null as Record<string, any> | null, // 品牌档案（业务名 / slogan）
-  pricing: null as Record<string, any> | null, // /config/pricing 缓存
+  profile: null as Record<string, any> | null, // 品牌档案（业务名 / slogan，H5 本地决定，无接口）
   draft: null as Record<string, any> | null, // 下单草稿（create -> confirm 传递）
   apply: (loadApply() || newApply()) as ApplyDraft,
   // 可预约场地清单（GET /api/h5/venues）：场地档案由后端维护，H5 不再自带演示数据。

@@ -378,7 +378,6 @@ function addonDesc(k: string): string {
 
 function loadPricing(): Promise<void> {
   const apply = (d: Record<string, any>) => {
-    store.pricing = d
     pricing.value = d.priceRules
     tiers.value = d.priceRules.tiers
     durations.value = d.priceRules.durations
@@ -390,9 +389,7 @@ function loadPricing(): Promise<void> {
     // 计价只负责价目表 —— 之前 /config/pricing 顺带返回 5 条杭州演示场地，与后端档案对不上。
     // 时段不再取自计价规则（time_slot 字典已停用），改用档期 openSlots，见 availableSlots
   }
-  // 缓存只用于「即时渲染」不再短路返回：管理端改价（停用时长/档位）后回到本页
-  // 必须看到最新价目，之前命中缓存直接 return，长会话会一直停留在旧价目上。
-  if (store.pricing) apply(store.pricing)
+  // 每次进页都现拉，不缓存：价目表以管理端「计价管理」维护的接口为准
   return get<Record<string, any>>('/config/pricing')
     .then(apply)
     .catch(() => {})

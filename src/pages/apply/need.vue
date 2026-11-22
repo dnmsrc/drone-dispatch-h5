@@ -227,17 +227,15 @@ function applyRules(d: Record<string, any> | null): void {
   }
 }
 function refreshPricing(): void {
+  // 每次进页都现拉，不缓存：价目表是管理端「计价管理」在维护的业务数据，
+  // 必须以接口为准（2026-11-22 口径：已对接的数据一律不从本地缓存来）。
   get<Record<string, any>>('/config/pricing')
-    .then((d) => {
-      store.pricing = d
-      applyRules(d)
-    })
+    .then((d) => applyRules(d))
     .catch(() => {})
 }
 // onShow 而非 onMounted：uni-app H5 页面栈里返回本页不重新 mount，
 // onShow 每次页面可见都触发，保证长会话里也能拿到管理端最新价目。
 onShow(() => {
-  if (store.pricing) applyRules(store.pricing)
   refreshPricing()
 })
 

@@ -98,8 +98,8 @@ const slotsByDate = ref<Record<string, string[]>>({})
 const schTick = ref(0)
 // 可预约窗口（天）：后端 /api/schedule/public 只接受「未来 30 天内」，超过直接拒整批请求。
 // 日历窗口必须跟它一致，否则 30 天以后的日子会显示可约、实际却没有任何档期配置。
-// 优先取后端 bookingWindowDays（随 /config/pricing 一起返回），拿不到按后端上限 30 兜底。
-const bookingWindow = ref(Number(store.pricing?.bookingWindowDays) || 30)
+// 窗口值随档期接口返回（bookingWindowDays），进页先按后端上限 30 起步，响应到位后校正。
+const bookingWindow = ref(30)
 
 const days = computed(() => {
   // 依赖 schTick，后台档期到位后日历自动重算（静态阶段档期来自 Mock 路由）
@@ -198,6 +198,8 @@ function prefetchSchedule() {
   getSilent(`/schedule?from=${from}&to=${to}`)
     .then((d: any) => {
       if (!d || !Array.isArray(d.days)) return
+      // 可预约窗口以档期接口返回的配置为准（不落在 store 缓存上）
+      if (d.bookingWindowDays != null) bookingWindow.value = Number(d.bookingWindowDays) || 30
       const map: Record<string, string[]> = {}
       for (const day of d.days) {
         if (Array.isArray(day.slots) && day.slots.length) map[day.date] = day.slots

@@ -124,6 +124,9 @@ const d = ref<Record<string, any> | null>(null)
 const agreed = ref(false)
 const showAgreement = ref(false)
 const submitting = ref(false)
+// 价目规则（GET /config/pricing）：本页自拉自用，不进 store 缓存 —— 价目以管理端
+// 「计价管理」维护的接口为准，明细页每次进入都取最新（2026-11-22 口径）。
+const rules = ref<Record<string, any> | null>(null)
 
 const patternLabels = computed<string[]>(() =>
   ((d.value?.patternPreset || []) as string[]).map((k) => PATTERN_NAMES[k] || k),
@@ -137,20 +140,20 @@ const priceLines = computed<PriceLine[]>(() => {
   const lines: PriceLine[] = []
   const f = d.value
   if (!f) return lines
-  const rules = store.pricing ? store.pricing.priceRules : null
-  const tier = rules && rules.tiers.find((t: any) => t.drones === f.droneCount)
+  const r = rules.value
+  const tier = r && r.tiers.find((t: any) => t.drones === f.droneCount)
   lines.push({ label: `${f.droneCount} 架基础价（含 10 分钟）`, amount: tier ? tier.price : 0 })
-  const dur = rules && rules.durations.find((x: any) => x.minutes === f.duration)
+  const dur = r && r.durations.find((x: any) => x.minutes === f.duration)
   if (dur && dur.extra) lines.push({ label: `时长 ${f.duration} 分钟加价`, amount: dur.extra })
   if (f.customText)
     lines.push({
       label: `定制文字「${f.customText}」`,
-      amount: rules ? rules.customTextPrice : 2000,
+      amount: r ? r.customTextPrice : 2000,
     })
   if (f.customLogo)
-    lines.push({ label: 'LOGO/图片定制', amount: rules ? rules.customLogoPrice : 5000 })
+    lines.push({ label: 'LOGO/图片定制', amount: r ? r.customLogoPrice : 5000 })
   for (const k of (f.addons || []) as string[]) {
-    const a = rules && rules.addons.find((x: any) => x.key === k)
+    const a = r && r.addons.find((x: any) => x.key === k)
     lines.push({ label: ADDON_NAMES[k] || k, amount: a ? a.price : 0 })
   }
   return lines
@@ -159,14 +162,12 @@ const priceLines = computed<PriceLine[]>(() => {
 const estTotal = computed(() => priceLines.value.reduce((s, i) => s + i.amount, 0))
 
 onLoad(() => {
-  if (!store.pricing) {
-    // 兜底拉一次配置，保证价格明细可算
-    get<Record<string, any>>('/config/pricing')
-      .then((p) => {
-        store.pricing = p
-      })
-      .catch(() => {})
-  }
+  // 每次进页现拉价目规则，保证价格明细按管理端最新配置计算
+  get<Record<string, any>>('/config/pricing')
+    .then((p) => {
+      rules.value = p.priceRules
+    })
+    .catch(() => {})
   const draft = store.draft
   if (!draft || !draft.performDate) {
     uni.showToast({ title: '请先填写预约信息', icon: 'none' })
