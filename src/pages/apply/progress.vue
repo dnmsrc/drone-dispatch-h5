@@ -168,13 +168,26 @@ import { ref, computed } from 'vue'
 import NavBar from '@/components/NavBar.vue'
 import StepBar from '@/components/StepBar.vue'
 import { store, hydrateForPage } from '@/store'
+import { EMPTY_VENUE } from '@/services/venue'
 import { MILESTONES, BRANCHES, settle, rescheduleOption } from '@/mock/engines/milestones.js'
 import { decide } from '@/mock/engines/weather.js'
 
 const STEP = 8
 const a = hydrateForPage(STEP)
 const quote = a.quote as Record<string, any>
-const judgment = a.judgment as Record<string, any>
+// 判定单可能为空（草稿里还没有场地/规模时）：空档案兜底避免读 judgment.venue.virtual 崩页，
+// 并退回第 1 步 —— 没有判定就不该展示「已登记 / 预判定完成」的进度。
+const judgment = (a.judgment || {
+  venue: EMPTY_VENUE,
+  conclusion: '',
+  conclusionText: '',
+  checks: [],
+  city: { code: '', name: '' },
+}) as Record<string, any>
+if (!a.judgment) {
+  uni.showToast({ title: '请先完成场地与规模选择', icon: 'none' })
+  uni.redirectTo({ url: '/pages/apply/venue' })
+}
 const paidNodes = a.contract ? a.contract.paidNodes : []
 const branches = BRANCHES
 const branch = ref('USER')

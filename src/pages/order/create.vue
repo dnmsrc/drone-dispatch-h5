@@ -157,23 +157,30 @@
         >
 
         <view class="venue-list">
-          <view
-            v-for="v in venues"
-            :key="v.id"
-            class="venue-item"
-            :class="{ on: form.venue.name === v.name }"
-            @click="pickVenue(v)"
-          >
-            <view class="venue-radio"></view>
-            <view class="venue-info">
-              <text class="venue-name">{{ v.name }}</text>
-              <!-- 地址选填：为空时整行不占位，避免终端用户看到空行 -->
-              <text v-if="v.address" class="venue-addr">{{ v.address }}</text>
-            </view>
+          <view v-if="venueLoading" class="venue-empty">正在获取场地清单…</view>
+          <view v-else-if="venueErr" class="venue-empty">
+            <text>{{ venueErr }}</text>
+            <text class="venue-retry" @tap="loadVenues">重新获取</text>
           </view>
-          <view v-if="!venues.length" class="venue-empty"
-            >暂无可用场地（管理端维护的固定场地）</view
+          <view v-else-if="!venues.length" class="venue-empty"
+            >暂无可用场地（管理端维护并启用的固定场地）</view
           >
+          <template v-else>
+            <view
+              v-for="v in venues"
+              :key="v.id"
+              class="venue-item"
+              :class="{ on: form.venue.id === v.id }"
+              @click="pickVenue(v)"
+            >
+              <view class="venue-radio"></view>
+              <view class="venue-info">
+                <text class="venue-name">{{ v.name }}</text>
+                <!-- 地址选填：为空时整行不占位，避免终端用户看到空行 -->
+                <text v-if="v.address" class="venue-addr">{{ v.address }}</text>
+              </view>
+            </view>
+          </template>
         </view>
       </view>
 
@@ -221,6 +228,7 @@ import WxAuthSheet from '@/components/WxAuthSheet.vue'
 import { get } from '@/utils/request'
 import { store, isLoggedIn } from '@/store'
 import { beginLogin } from '@/services/auth'
+import { fetchVenues, type Venue } from '@/services/venue'
 
 interface Tier {
   drones: number
@@ -245,14 +253,6 @@ interface Pattern {
   label: string
 }
 
-interface Venue {
-  id: string
-  name: string
-  address?: string
-  lng?: number
-  lat?: number
-}
-
 interface DaySchedule {
   date?: string
   openSlots?: string[]
@@ -274,7 +274,8 @@ interface CreateForm {
   addons: string[]
   performDate: string
   timeSlot: string
-  venue: { type: string; name: string; address: string; lng: number; lat: number }
+  /** 场地：id 是后端主键（下单要带 venueId 才能落 orders.venue_id），其余四个字段是展示与快照 */
+  venue: { id: number; type: string; name: string; address: string; lng: number; lat: number }
   contact: { name: string; phone: string }
 }
 
@@ -313,7 +314,7 @@ const form = reactive<CreateForm>({
   addons: [],
   performDate: '',
   timeSlot: '',
-  venue: { type: '', name: '', address: '', lng: 0, lat: 0 },
+  venue: { id: 0, type: '', name: '', address: '', lng: 0, lat: 0 },
   contact: { name: '', phone: '' },
 })
 
@@ -350,6 +351,8 @@ onLoad(() => {
   // 先拿配置（含后端 bookingWindowDays），再按这个窗口查档期：
   // 顺序反了就会用默认 60 天去请求，被后端拒掉。
   loadPricing().then(loadSchedule)
+  // 场地清单独立加载：它跟档期没有先后依赖，也不该被计价的失败拖住
+  loadVenues()
 })
 
 function dotCount(d: number): number {
@@ -381,9 +384,10 @@ function loadPricing(): Promise<void> {
     durations.value = d.priceRules.durations
     addons.value = d.priceRules.addons
     patterns.value = d.priceRules.patterns
-    venues.value = d.venues
     dailyLimit.value = d.dailyLimit
     if (d.bookingWindowDays) bookingWindow.value = d.bookingWindowDays
+    // 场地不再从计价响应里取：清单走 GET /api/h5/venues（loadVenues），
+    // 计价只负责价目表 —— 之前 /config/pricing 顺带返回 5 条杭州演示场地，与后端档案对不上。
     // 时段不再取自计价规则（time_slot 字典已停用），改用档期 openSlots，见 availableSlots
   }
   if (store.pricing) {
@@ -393,6 +397,26 @@ function loadPricing(): Promise<void> {
   return get<Record<string, any>>('/config/pricing')
     .then(apply)
     .catch(() => {})
+}
+
+const venueLoading = ref(true)
+const venueErr = ref('')
+
+/** 场地清单：独立取数（后端 GET /api/h5/venues），不随计价接口一起降级 */
+function loadVenues(): Promise<void> {
+  venueLoading.value = true
+  venueErr.value = ''
+  return fetchVenues()
+    .then((list) => {
+      venues.value = list
+    })
+    .catch((e: any) => {
+      venues.value = []
+      venueErr.value = e?.msg || e?.message || '场地清单获取失败，请检查后端是否可用'
+    })
+    .finally(() => {
+      venueLoading.value = false
+    })
 }
 
 function loadSchedule(): void {
@@ -456,6 +480,8 @@ function pickSlot(s: string): void {
 // 只能从固定预设场地里挑（2026-10-28 用户要求：不支持地图选点与手动输入）
 function pickVenue(v: Venue): void {
   form.venue = {
+    // 后端主键必须一起带上：下单写 orders.venue_id 靠它，name/address/lng/lat 只是快照
+    id: v.id,
     type: 'preset',
     name: v.name,
     address: v.address || '',
@@ -475,7 +501,7 @@ function validate(): string {
     return '请至少选择一种图案或定制内容'
   if (!f.performDate) return '请选择表演日期'
   if (!f.timeSlot) return '请选择表演时段'
-  if (!f.venue.name) return '请从固定场地里选一个表演场地'
+  if (!f.venue.id) return '请从固定场地里选一个表演场地'
   if (!f.contact.name.trim()) return '请填写联系人姓名'
   if (!/^1\d{10}$/.test(f.contact.phone)) return '请填写正确的 11 位手机号'
   return ''
@@ -910,6 +936,17 @@ function submit(): void {
   color: var(--text-3);
   font-size: var(--fs-3);
   padding: 30rpx 0;
+}
+/* 失败态的重试入口：88rpx 触摸目标（项目统一口径），胶囊形态与全站入口一致 */
+.venue-retry {
+  display: inline-block;
+  margin-top: 12rpx;
+  min-height: 88rpx;
+  line-height: 88rpx;
+  padding: 0 40rpx;
+  color: var(--primary);
+  background: rgba(74, 108, 247, 0.08);
+  border-radius: 999rpx;
 }
 
 .map-panel {

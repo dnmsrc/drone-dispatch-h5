@@ -62,6 +62,7 @@ import BasisPop from '@/components/BasisPop.vue'
 import SecHead from '@/components/SecHead.vue'
 import ApplyCalendar from '@/components/ApplyCalendar.vue'
 import { store, invalidateFrom, hydrateForPage, ackWeatherRisk, wxAckOf } from '@/store'
+import { EMPTY_VENUE, type Venue } from '@/services/venue'
 import { useAckPop } from '@/composables/useAckPop'
 import { calendarDays, dayInfo, STATUS_TEXT } from '@/mock/engines/calendar.js'
 import { dateWeather } from '@/mock/engines/weather.js'
@@ -73,8 +74,9 @@ import { getSilent } from '@/utils/request'
 const STEP = 3
 const apply = hydrateForPage(STEP)
 const need = apply.need
-// 第 3 步的场地由 hydrateForPage 兜底补齐（冷进入 / 回看时），这里按已补齐取值
-const venue = apply.venue as Record<string, any>
+// 场地：正常从第 1 步选过来；冷进入时由 hydrateTo 从缓存补第一个。
+// 两者都没有就退回第 1 步（见 onLoad），这里用空档案兜住，避免读 venue.city 时整页白屏。
+const venue = (apply.venue || EMPTY_VENUE) as Venue
 const date = ref(apply.date)
 const slot = ref(apply.slot)
 
@@ -170,6 +172,12 @@ const { pop, gateWithWeather } = useAckPop()
 
 // 草稿里的日期可能是上一次演示留下的（已过去 / 超出窗口）：清掉，不让它变成「选了但不可选」
 onLoad(() => {
+  // 没有场地就没有「按场地算可用日期」这回事：退回第 1 步，别让用户对着空日历选
+  if (!apply.venue) {
+    uni.showToast({ title: '请先选择场地', icon: 'none' })
+    uni.redirectTo({ url: '/pages/apply/venue' })
+    return
+  }
   if (date.value && !picked.value) {
     date.value = ''
     slot.value = ''

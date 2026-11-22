@@ -384,9 +384,9 @@ function parseQuery(search: string): Record<string, string> {
 // ---- 配置 ----
 route('GET', '/config/profile', () => ok({ ...db.profile }))
 
-route('GET', '/config/pricing', () =>
-  ok({ ...db.pricing, venues: db.pricing.venues.filter((v: Json) => v.enabled !== false) }),
-)
+// 计价规则不再夹带场地清单：场地由后端 GET /api/h5/venues 提供（见 services/venue.ts）。
+// 2026-11-22 之前这里会顺带返回 5 条杭州演示场地，与申请流程用的 7 条云南对不上。
+route('GET', '/config/pricing', () => ok({ ...db.pricing }))
 
 // ---- 档期 ----
 route('GET', '/schedule', ({ query }) => {
@@ -403,18 +403,10 @@ route('GET', '/schedule', ({ query }) => {
 })
 
 // ---- 场地 ----
-route('GET', '/venues', () =>
-  ok({ venues: db.pricing.venues.filter((v: Json) => v.enabled !== false) }),
-)
-
-route('GET', '/venue/search', ({ query }) => {
-  const kw = (query.keyword || '').trim()
-  const list = db.pricing.venues.filter(
-    (v: Json) =>
-      v.enabled !== false && (!kw || String(v.name).includes(kw) || String(v.address).includes(kw)),
-  )
-  return ok({ venues: list })
-})
+// 场地清单只由后端提供（GET /api/h5/venues，档案由官方资料维护），H5 不再自带演示数据。
+// 这里保留一个空实现的原因：mock 模式下（API_MODE=mock，clone 即跑）页面仍会请求 /venues，
+// 没有这条路由会抛 40400「Mock 路由未实现」，页面落到异常分支而不是正常的「暂无可用场地」。
+route('GET', '/venues', () => ok({ venues: [] }))
 
 // ---- 鉴权（模拟微信网页授权 code2session） ----
 // 真实链路：前端拿到微信回跳的 code → 后端用 AppSecret 调

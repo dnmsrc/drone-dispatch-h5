@@ -106,6 +106,7 @@ import BasisPop from '@/components/BasisPop.vue'
 import SecHead from '@/components/SecHead.vue'
 import EntryChip from '@/components/EntryChip.vue'
 import { store, hydrateForPage } from '@/store'
+import { EMPTY_VENUE, type Venue } from '@/services/venue'
 import { useAckPop } from '@/composables/useAckPop'
 import { quote as calcQuote } from '@/mock/engines/pricing.js'
 import { MILESTONES } from '@/mock/engines/milestones.js'
@@ -115,11 +116,21 @@ const GROUP_ORDER = ['基础', '内容', '附加', '档期', '场地', '判定',
 const STEP = 4
 const apply = hydrateForPage(STEP)
 const need = apply.need
-// 第 4 步的场地与判定由 hydrateForPage 兜底补齐（冷进入 / 回看时），这里按已补齐取值
-const venue = apply.venue as Record<string, any>
-const judgment = apply.judgment as Record<string, any>
+// 场地与判定：正常由第 1~3 步产出。冷进入且缓存里没有场地时用空档案兜住不崩，
+// 同时把用户送回第 1 步 —— 没有场地就没有容量、没有判定，也就没有报价可言。
+const venue = (apply.venue || EMPTY_VENUE) as Venue
+const judgment = (apply.judgment || {
+  conclusion: '',
+  conclusionText: '',
+  checks: [],
+  consultReasons: [],
+}) as Record<string, any>
 const date = apply.date
 const slot = apply.slot
+if (!apply.venue || !apply.judgment) {
+  uni.showToast({ title: '请先完成场地与规模选择', icon: 'none' })
+  uni.redirectTo({ url: '/pages/apply/venue' })
+}
 const q = calcQuote({ need, venue, judgment, date })
 store.apply.quote = q
 // 咨询单不在这里造：2026-11-02 起单子由服务端在「提交咨询单」那一刻生成，

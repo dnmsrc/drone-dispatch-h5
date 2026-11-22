@@ -7,21 +7,27 @@
       <view class="sec card">
         <SecHead title="规模" :sub="'投入 ' + need.droneCount + ' 架'" />
         <!-- 成句解释进弹窗（spec-ackflow）：页上只留一行短状态 -->
+        <view v-if="!venue" class="warn-box">尚未选择场地 · 返回第 1 步选择后才能定规模</view>
+        <view v-else-if="venue.profileLevel === 0" class="warn-box">
+          该场地档案未实测，容量为预判；正式报价需实地勘察后确认
+        </view>
         <view v-if="needOverCap" class="warn-box">超出上限 · 需重选档位</view>
         <view class="tier-grid">
           <view
             v-for="t in tiers"
             :key="t.drones"
             class="tier"
-            :class="{ on: need.droneCount === t.drones, dis: !fits(t.drones) }"
+            :class="{ on: need.droneCount === t.drones, dis: fits(t.drones) === false }"
             @click="pickTier(t)"
           >
             <text class="tier-num">{{ t.drones }}<text class="u"> 架</text></text>
             <text class="tier-price">¥{{ t.price.toLocaleString() }}</text>
             <text class="tier-desc">{{
-              fits(t.drones)
-                ? t.desc
-                : `装不下 · 需 ≥ ${areaNeeded(t.drones)} m²，该场地 ${venue.launchAreaM2} m²`
+              fits(t.drones) === false
+                ? `装不下 · 需 ≥ ${areaNeeded(t.drones)} m²，该场地 ${venue ? venue.launchAreaM2 : '—'} m²`
+                : fits(t.drones) === null
+                  ? '档案未实测 · 需实地勘察确认能否承接'
+                  : t.desc
             }}</text>
           </view>
         </view>
@@ -180,6 +186,7 @@ import StepBar from '@/components/StepBar.vue'
 import BasisPop from '@/components/BasisPop.vue'
 import SecHead from '@/components/SecHead.vue'
 import { store, invalidateFrom, hydrateForPage } from '@/store'
+import type { Venue } from '@/services/venue'
 import { useAckPop } from '@/composables/useAckPop'
 import { TIERS, DURATIONS, CONTENT_MODES, SCREEN_BANDS, ADDONS } from '@/mock/engines/pricing.js'
 import { venueCap, fitsTier, spacingOf } from '@/mock/engines/venues.js'
@@ -188,8 +195,9 @@ import { judge } from '@/mock/engines/judge.js'
 const STEP = 2
 const apply = hydrateForPage(STEP)
 const need = apply.need
-// 第 2 步的场地由 hydrateForPage 兜底补齐（冷进入 / 回看时），这里按已补齐取值
-const venue = apply.venue as Record<string, any>
+// 第 2 步的场地由 hydrateForPage 兜底补齐（冷进入 / 回看时取缓存里的第一个）。
+// 拿不到就是 null：本页会提示「尚未选择场地」，容量与判定按「待勘察」处理，不编造结论。
+const venue = (apply.venue || null) as Venue | null
 const tiers = TIERS
 const durations = DURATIONS
 const modes = CONTENT_MODES
@@ -202,11 +210,13 @@ const audienceInput = ref(String(need.audience || ''))
 // 条款门与弹窗状态走 useAckPop（等价原型 mixins/ackPop.js）
 const { pop, gate } = useAckPop()
 
-const cap = computed(() => venueCap(venue))
+const cap = computed(() => (venue ? venueCap(venue) : null))
 const judgment = computed(() =>
-  judge({ venue, drones: need.droneCount, date: need.date || '', audience: need.audience }),
+  venue
+    ? judge({ venue, drones: need.droneCount, date: need.date || '', audience: need.audience })
+    : null,
 )
-const reasons = computed(() => judgment.value.consultReasons)
+const reasons = computed(() => (judgment.value ? judgment.value.consultReasons : []))
 const needOverCap = computed(() => cap.value !== null && need.droneCount > cap.value)
 
 const subtotal = computed(() => {
@@ -240,7 +250,8 @@ function areaNeeded(drones: number) {
 }
 
 function pickTier(t: any) {
-  if (!fitsTier(venue, t.drones)) {
+  // 只有明确的 false（实测装不下）才拦；null = 档案未实测，允许选择、标「待勘察」
+  if (fitsTier(venue, t.drones) === false) {
     uni.showToast({
       title: `该场地装不下 ${t.drones} 架（需 ≥ ${areaNeeded(t.drones)} m²）`,
       icon: 'none',
@@ -266,6 +277,12 @@ function toggleAddon(k: string) {
 }
 
 function next() {
+  // 没有场地就没有「装不装得下」，判定与报价都无从谈起：退回第 1 步选场地
+  if (!venue) {
+    uni.showToast({ title: '请先在第 1 步选择场地', icon: 'none' })
+    uni.navigateTo({ url: '/pages/apply/venue' })
+    return
+  }
   const n = parseInt(audienceInput.value, 10)
   if (!Number.isFinite(n) || n <= 0) {
     uni.showToast({ title: '预计观众人数必填', icon: 'none' })

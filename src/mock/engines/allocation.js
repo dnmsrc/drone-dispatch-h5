@@ -15,7 +15,6 @@
  * 官方 twilight 口径含折射（−0.835°），比这里的几何值晚 3-5 分钟。
  */
 import { quote, tierOf } from './pricing.js'
-import { venueOf } from './venues.js'
 import { judge } from './judge.js'
 
 /* ---------- 1. 直接运营成本：13,000 的拆分（演示假设，口径待确认） ---------- */
@@ -403,8 +402,10 @@ export function scheduleFeasibility({
 }
 
 /* ---------- 9. 演示用例：跑一遍并把结果挂到页面 ---------- */
+// 场地档案不再自带：runCase 由调用方传入已取到的场地（GET /api/h5/venues），
+// 原先的 venueId 默认值 'V02' 是原型种子里的演示场地，后端 id 是自增 BIGINT，早已对不上。
 export function runCase({
-  venueId = 'V02',
+  venue,
   date = '2026-12-21',
   drones = 400,
   duration = 15,
@@ -413,7 +414,7 @@ export function runCase({
   ticketPrice = 40,
   volunteers = 4,
 }) {
-  const venue = venueOf(venueId)
+  if (!venue) throw new Error('runCase 需要传入场地档案（先取 GET /api/h5/venues）')
   const need = {
     droneCount: drones,
     duration,
@@ -429,7 +430,7 @@ export function runCase({
   }
   const judgment = judge({ venue, drones, date, audience: need.audience })
   const q = quote({ need, venue, judgment, date })
-  const show = { ...need, volunteers, venueId }
+  const show = { ...need, volunteers, venueId: venue.id }
   const cost = showCost({ show, venue, q })
   const market = allocate({
     show,

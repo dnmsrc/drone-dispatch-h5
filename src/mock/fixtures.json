@@ -131,48 +131,6 @@
         "label": "距表演不足 24 小时，不可退款"
       }
     ],
-    "venues": [
-      {
-        "id": "v1",
-        "name": "滨江世纪广场",
-        "address": "杭州市滨江区江南大道 100 号",
-        "lng": 120.212,
-        "lat": 30.208,
-        "enabled": true
-      },
-      {
-        "id": "v2",
-        "name": "奥体中心体育场",
-        "address": "杭州市萧山区博奥路 588 号",
-        "lng": 120.235,
-        "lat": 30.231,
-        "enabled": true
-      },
-      {
-        "id": "v3",
-        "name": "西湖文化广场",
-        "address": "杭州市拱墅区环城北路 47 号",
-        "lng": 120.165,
-        "lat": 30.277,
-        "enabled": true
-      },
-      {
-        "id": "v4",
-        "name": "钱江新城城市阳台",
-        "address": "杭州市上城区解放东路 58 号",
-        "lng": 120.214,
-        "lat": 30.246,
-        "enabled": true
-      },
-      {
-        "id": "v5",
-        "name": "未来科技城中央公园",
-        "address": "杭州市余杭区文一西路 998 号",
-        "lng": 119.998,
-        "lat": 30.279,
-        "enabled": true
-      }
-    ],
     "bookingWindowDays": 60,
     "dailyLimit": 3,
     "defaultSlots": ["19:00-20:00", "20:00-21:00", "21:00-22:00"]

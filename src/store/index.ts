@@ -2,7 +2,7 @@
 // 说明：申请引擎（判定/日历/报价/合同/告知条款）整包复用原型基线，页面与组件统一从本模块取状态，
 // 不在页面里各写一份。接后端后，把 hydrateTo 里的推导改成接口返回即可，页面无需改动。
 import { reactive, watch } from 'vue'
-import { VENUES, venueOf } from '@/mock/engines/venues.js'
+import type { Venue } from '@/services/venue'
 import { judge } from '@/mock/engines/judge.js'
 import { quote as calcQuote } from '@/mock/engines/pricing.js'
 import { calendarDays, dayInfo } from '@/mock/engines/calendar.js'
@@ -114,7 +114,16 @@ export const store = reactive({
   pricing: null as Record<string, any> | null, // /config/pricing 缓存
   draft: null as Record<string, any> | null, // 下单草稿（create -> confirm 传递）
   apply: (loadApply() || newApply()) as ApplyDraft,
+  // 可预约场地清单（GET /api/h5/venues）：场地档案由后端维护，H5 不再自带演示数据。
+  // 缓存在这里是为了「冷进入第 2 步及以后」能补默认场地（见 hydrateTo），
+  // 以及下单页 / 申请页共用同一份，避免两处各拉一次出现先后不一致。
+  venues: [] as Venue[],
 })
+
+/** 写入场地缓存：由 App 启动、场地页、下单页在取到清单后调用 */
+export function setVenues(list: Venue[]): void {
+  store.venues = Array.isArray(list) ? list : []
+}
 
 // 任何页面改草稿都写回，不依赖每页各自记得存（deep watch）
 watch(store, (v) => saveApply(v.apply), { deep: true })
@@ -324,9 +333,11 @@ export function hydrateTo(step: number): ApplyDraft {
   const a = ensureApply()
   const need = a.need
 
-  // 第 1 步产物是场地（用户选，不预置）；只有冷进入第 2 步及以后才补一个有实测档案的默认场地
+  // 第 1 步产物是场地（用户选，不预置）；只有冷进入第 2 步及以后才补一个默认场地。
+  // 清单来自后端缓存（store.venues）；没有缓存时留 null，由页面提示「请先选择场地」并退回第 1 步——
+  // 不能凭空造一个场地去跑判定和报价（原型这里写死的是演示场地 V02，接真后已不存在）。
   if (step >= 2 && !a.venue) {
-    a.venue = venueOf('V02') || VENUES[0]
+    a.venue = store.venues[0] || null
     a.judgment = null
   }
   // 第 2 步产物：判定单 = 场地 × 规模 × 观众（规模与内容是用户填的，不预置）

@@ -199,6 +199,9 @@ function submit(): void {
     addons: f.addons,
     performDate: f.performDate,
     timeSlot: f.timeSlot,
+    // 场地主键单独给一份：后端 orders.venue_id 是外键，只靠 venue 对象无法关联；
+    // venue 对象继续带 name/address/lng/lat 作为下单快照（表里已有这 4 个快照列）
+    venueId: f.venue.id,
     venue: f.venue,
     contact: f.contact,
   })

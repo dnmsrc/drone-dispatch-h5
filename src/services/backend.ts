@@ -8,13 +8,13 @@
 //   ✅ GET /api/pricing/public          报价规则（匿名，形状按 H5 设计，零改名）
 //   ✅ GET /api/pricing/refund-rules    退款规则（匿名）
 //   ✅ GET /api/schedule/public         档期（匿名，出参是 mock /schedule 的超集）
+//   ✅ GET /api/h5/venues               场地清单（匿名，6 条云南、33 个字段，见 services/venue.ts）
 //   ✅ /api/h5/auth/*、/api/h5/user/*    认人（见 services/auth.ts）
 //   ⬜ /api/orders、/api/consults        roadmap 阶段 3 尚未开始
-//   ⬜ 场地：venues 表只有 id/name/address/lng/lat，缺 launchAreaM2 / maxDronesCap /
-//      airspace 等物理条件，报价与容量判定依赖这些字段 → 真场地接进引擎会算出错误结果。
 //
 // 因此本层只接「后端有、且 H5 能直接用」的接口；其余一律回落到浏览器内存 mock。
-// 缺字段的部分不做假装配：宁可继续用 mock 的完整数据，也不拼一个字段残缺的响应让页面算出错价。
+// 场地不回落：H5 已删掉自带的两份演示场地（fixtures 5 条杭州 + engines 7 条云南），
+// 演示数据与后端档案两边说法不一致，留着只会让页面显示后端根本不存在的场地。
 
 import { mockRequest } from '@/mock/router'
 import { API_BASE } from '@/config/env'
@@ -59,6 +59,10 @@ const PROXY: Array<{ from: string; to: string }> = [
   // 后端返回 { days, defaultSlots, bookingWindowDays }，day 内含 date/slots/openSlots/closed/booked/limit，
   // 与页面读取的字段同名同义，直接透传。
   { from: '/schedule', to: '/schedule/public' },
+  // 场地：/venues → /api/h5/venues（匿名，{ venues: [...] }）
+  // 后端 VenuePublicVO 的键名就是按原型引擎对齐的，只差 airspace 的大小写，
+  // 值映射与 null 语义收在 services/venue.ts 的 toVenue()，页面不感知。
+  { from: '/venues', to: '/h5/venues' },
 ]
 
 /** 把 query 从 url 里切出来，避免拼接前缀时把 ? 弄丢或重复 */

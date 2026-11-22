@@ -3,6 +3,7 @@ import type { ProfileConfig } from '@/mock/types'
 import { store } from '@/store'
 import { getProfile } from '@/services/config'
 import { initAuth } from '@/services/auth'
+import { ensureVenues } from '@/services/venue'
 import { initBoot } from '@/utils/boot'
 
 export default {
@@ -16,6 +17,9 @@ export default {
     getProfile().then((d: ProfileConfig) => {
       store.profile = d
     })
+    // 场地清单预热：申请流程第 2 步起与下单页都要用，匿名接口、失败不打扰
+    // （失败时各页面自己渲染「加载失败 / 暂无场地」并在进入时重试）
+    ensureVenues().catch(() => {})
   },
 }
 </script>

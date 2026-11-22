@@ -205,6 +205,7 @@ import {
   isLoggedIn,
 } from '@/store'
 import { beginLogin } from '@/services/auth'
+import { EMPTY_VENUE } from '@/services/venue'
 import { useAckPop } from '@/composables/useAckPop'
 import { getSilent, postSilent } from '@/utils/request'
 import { needsConsult, phaseOf, STATUS_TEXT, DOOR_TEXT, fmtStamp } from '@/mock/engines/consult.js'
@@ -223,7 +224,9 @@ const STEP = 5
 const apply = hydrateForPage(STEP)
 const rec0 = apply.consult && apply.consult.id ? apply.consult : null
 const need = apply.need
-const venue = apply.venue
+// 场地：正常来自第 1 步；草稿缺失时用空档案兜住（模板按 venue && venue.name 判空展示），
+// 避免后面 sameVenue 比较 c.venue.id === venue.id 时读到 undefined 崩页
+const venue = apply.venue || EMPTY_VENUE
 const judgment = apply.judgment || { conclusion: '', conclusionText: '', checks: [] }
 const date = apply.date
 const slot = apply.slot

@@ -22,15 +22,11 @@ import { CITIES, ANNOUNCEMENTS, addDays, fmtDate } from './policy.js'
 import { DEFAULT_SLOTS, normSlotIds, shortSlot, slotHitsWindow } from './slotRange.js'
 import { slotWeather, effectiveHorizon, horizonText, todayStr } from './weather.js'
 
-// 演示种子：相对今天的已占用记录（将来由后端「资源占用记录」驱动，粒度到 场地 × 日 × 时段）
-const SEED_OCCUPANCY = [
-  { venue: 'V01', offset: 5, slot: '20:00-21:00', count: 1 },
-  { venue: 'V02', offset: 8, slot: '19:00-20:00', count: 1 },
-  { venue: 'V02', offset: 8, slot: '20:00-21:00', count: 1 },
-  { venue: 'V03', offset: 11, slot: '21:00-22:00', count: 1 },
-  { venue: 'V06', offset: 14, slot: '20:00-21:00', count: 2 },
-  { venue: 'V07', offset: 17, slot: '19:00-20:00', count: 1 },
-]
+// 已占用记录：原演示种子（V01/V02/V03/V06/V07 的相对偏移）已删除。
+// 场地档案改由后端维护，演示场地 id 不再存在（后端是自增 id），种子里的 id 与真实场地永远匹配不上，
+// 留着只会让日历显示「凭空的已占用」。真实占用应来自后端「场地 × 日 × 时段」的排他记录 ——
+// 后端 schedule_days 目前只有全局日期维度（无 venue_id），这一层尚未实现，
+// 所以这里按「无占用」处理：booked 恒 0，不产生 full 状态。
 
 // 检修日：部分场地周一不接（容量 0）
 const MAINTENANCE_WEEKDAY = [1]
@@ -119,10 +115,8 @@ export function calendarDays({
     const dayCfg = slotsByDate && slotsByDate[date]
     const daySlots = dayCfg ? normSlotIds(dayCfg) : slots
     const slotList = daySlots.map((slot) => {
-      const booked = SEED_OCCUPANCY.filter(
-        (o) =>
-          o.venue === venue.id && addDays(new Date(today), o.offset) === date && o.slot === slot,
-      ).reduce((s, o) => s + o.count, 0)
+      // 该场地该时段的已占用量：暂无数据源（见文件头注释），按 0 处理
+      const booked = 0
       const wx = slotWeather({ date, slot, cityCode: city.code, today: todayFmt, horizon })
 
       let status = 'ok',
@@ -136,10 +130,6 @@ export function calendarDays({
         status = 'closed'
         tag = SHORT_TAG.closed
         note = '该场地周一为检修日，不接场'
-      } else if (booked >= (venue.slotCapacity || 1)) {
-        status = 'full'
-        tag = SHORT_TAG.full
-        note = `该场地当日 ${shortSlot(slot)} 时段已被占用（场地 × 日 × 时段 排他，非全局）`
       } else {
         const ban = ANNOUNCEMENTS.find(
           (a) => a.city === city.code && addDays(new Date(today), a.offset) === date,

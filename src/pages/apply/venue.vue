@@ -8,7 +8,18 @@
         <!-- 填报页只保留用户需要作出的选择；档案与条款统一在下一步确认或右下角回看。 -->
         <SecHead title="表演场地" />
 
-        <view class="venue-list">
+        <view v-if="loading" class="venue-empty">正在获取场地清单…</view>
+        <view v-else-if="loadErr" class="venue-empty">
+          <text class="venue-empty-text">{{ loadErr }}</text>
+          <button class="venue-retry" @tap="load">重新获取</button>
+        </view>
+        <view v-else-if="!venues.length" class="venue-empty">
+          <text class="venue-empty-text">暂无可用场地</text>
+          <text class="venue-empty-sub"
+            >场地档案由管理端维护；当前没有启用中的场地，请联系业务方开通。</text
+          >
+        </view>
+        <view v-else class="venue-list">
           <view
             v-for="v in venues"
             :key="v.id"
@@ -19,9 +30,10 @@
             <view class="venue-radio"></view>
             <view class="venue-info">
               <text class="venue-name">{{ v.name }}</text>
-              <text class="venue-addr"
-                >{{ cityOf(v.city).name }}{{ v.address ? ' · ' + v.address : '' }}</text
-              >
+              <!-- 后端地址已带城市前缀（如「昆明市 · 滇池路 148 号」），
+                   再拼一次 cityOf 会变成「昆明 · 昆明市 · 滇池路 148 号」；
+                   只有地址为空时才用城市名兜底。 -->
+              <text class="venue-addr">{{ v.address || cityOf(v.city).name }}</text>
               <view class="venue-line">
                 <!-- 行里的短值只留「这一屏要用到的」：可承接上限决定第 2 步能选哪档。
                      净空 / 面积 / 每日 N 场都不平铺，减少填写时的干扰；条款统一在下一步确认。 -->
@@ -73,16 +85,20 @@ import SecHead from '@/components/SecHead.vue'
 import WxAuthSheet from '@/components/WxAuthSheet.vue'
 import { store, invalidateFrom, hydrateForPage } from '@/store'
 import { requireLogin } from '@/services/auth'
+import { fetchVenues, type Venue } from '@/services/venue'
 import { useAckPop } from '@/composables/useAckPop'
-import { VENUES, venueCap } from '@/mock/engines/venues.js'
+import { venueCap } from '@/mock/engines/venues.js'
 import { cityOf } from '@/mock/engines/policy.js'
 
 // 这一页固定是第 1 步：门只拦「这一步及之前真的遇到的条款」，
 // 原型按路由反查步骤号，这里页面自己就知道，不必再依赖页面栈。
 const STEP = 1
 const apply = hydrateForPage(STEP)
-const venue = ref(apply.venue)
-const venues = VENUES
+const venue = ref<Venue | null>(apply.venue as Venue | null)
+// 场地清单来自后端（GET /api/h5/venues）：H5 不再自带演示场地，见 services/venue.ts
+const venues = ref<Venue[]>([])
+const loading = ref(true)
+const loadErr = ref('')
 
 // 弹窗与条款门统一走 useAckPop（等价原型 mixins/ackPop.js）；confirmClause 的留痕由 BasisPop 内部写 store。
 const { pop, gate } = useAckPop()
@@ -92,14 +108,48 @@ const { pop, gate } = useAckPop()
 // 未登录时弹的是自定义授权确认卡，用户点「允许」才跳微信授权（有交互，不会被微信判成快照页）
 onLoad(() => {
   requireLogin('/pages/apply/venue')
+  load()
 })
 
-function capOf(v: Record<string, unknown>) {
+async function load() {
+  loading.value = true
+  loadErr.value = ''
+  try {
+    venues.value = await fetchVenues()
+    reconcileDraft()
+  } catch (e: any) {
+    venues.value = []
+    loadErr.value = e?.msg || e?.message || '场地清单获取失败，请检查后端是否可用'
+  } finally {
+    loading.value = false
+  }
+}
+
+/**
+ * 草稿里可能残留列表里已经没有的场地：升级前 mock 的 V01/V02…、或管理端后来停用/删除的场地。
+ * 下拉列表里找不到它，就不能带着它走完判定与报价 —— 否则页面会拿一份后端已不存在的档案算价。
+ * id 对得上但档案有更新（面积、许可、真高等）时也用最新档案覆盖草稿，避免快照与后端不一致。
+ */
+function reconcileDraft() {
+  const cur = apply.venue
+  if (!cur) return
+  const hit = venues.value.find((v) => v.id === (cur as Venue).id)
+  if (!hit) {
+    store.apply.venue = null
+    venue.value = null
+    invalidateFrom(1)
+    return
+  }
+  store.apply.venue = hit
+  venue.value = hit
+}
+
+function capOf(v: Venue) {
   return venueCap(v)
 }
 
 // 改场地只更新业务选择，不在填写途中打断用户；未确认条款由下一步的 gate 统一弹出。
-function pick(v: Record<string, unknown>) {
+function pick(v: Venue) {
   venue.value = v
   store.apply.venue = v
   invalidateFrom(1)
@@ -145,6 +195,39 @@ function next() {
   display: flex;
   flex-direction: column;
   gap: 12rpx;
+}
+/* 三态（加载 / 失败 / 空）：场地清单来自后端，页面必须自己说清「为什么这里是空的」，
+   不能只留一块白 —— 后端没起、没启用场地、加载中，用户看到的应该是三种不同的说明。 */
+.venue-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12rpx;
+  padding: 40rpx 24rpx;
+  text-align: center;
+}
+.venue-empty-text {
+  font-size: var(--fs-3);
+  color: var(--text-2);
+}
+.venue-empty-sub {
+  font-size: var(--fs-2);
+  color: var(--text-3);
+  line-height: 1.6;
+}
+.venue-retry {
+  margin-top: 8rpx;
+  height: 88rpx;
+  line-height: 1.5;
+  padding: 0 40rpx;
+  font-size: var(--fs-4);
+  color: var(--primary);
+  background: rgba(74, 108, 247, 0.08);
+  border: none;
+  border-radius: 999rpx;
+}
+.venue-retry::after {
+  border: none;
 }
 .venue-item {
   display: flex;
