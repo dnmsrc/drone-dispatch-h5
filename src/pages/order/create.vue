@@ -390,10 +390,9 @@ function loadPricing(): Promise<void> {
     // 计价只负责价目表 —— 之前 /config/pricing 顺带返回 5 条杭州演示场地，与后端档案对不上。
     // 时段不再取自计价规则（time_slot 字典已停用），改用档期 openSlots，见 availableSlots
   }
-  if (store.pricing) {
-    apply(store.pricing)
-    return Promise.resolve()
-  }
+  // 缓存只用于「即时渲染」不再短路返回：管理端改价（停用时长/档位）后回到本页
+  // 必须看到最新价目，之前命中缓存直接 return，长会话会一直停留在旧价目上。
+  if (store.pricing) apply(store.pricing)
   return get<Record<string, any>>('/config/pricing')
     .then(apply)
     .catch(() => {})

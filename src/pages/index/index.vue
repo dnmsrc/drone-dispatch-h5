@@ -248,16 +248,15 @@ function reApply() {
 }
 
 onShow(() => {
-  if (!store.pricing) {
-    get('/config/pricing')
-      .then((d: { priceRules: { tiers: Tier[] } }) => {
-        store.pricing = d
-        tiers.value = d.priceRules.tiers
-      })
-      .catch(() => {})
-  } else {
-    tiers.value = store.pricing.priceRules.tiers
-  }
+  // 缓存先渲染、随后台重取：管理端改价后回到首页要看到最新价目，
+  // 之前命中缓存就不再请求，长会话会一直停留在旧价目上（同 need.vue / create.vue 的修法）。
+  if (store.pricing) tiers.value = store.pricing.priceRules.tiers
+  get('/config/pricing')
+    .then((d: { priceRules: { tiers: Tier[] } }) => {
+      store.pricing = d
+      tiers.value = d.priceRules.tiers
+    })
+    .catch(() => {})
   // 品牌档案兜底（App onLaunch 已拉取，这里防时序竞争导致的空值）
   if (!store.profile) {
     get<Record<string, any>>('/config/profile')

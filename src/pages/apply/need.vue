@@ -180,7 +180,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed } from 'vue'
+import { onShow } from '@dcloudio/uni-app'
 import NavBar from '@/components/NavBar.vue'
 import StepBar from '@/components/StepBar.vue'
 import BasisPop from '@/components/BasisPop.vue'
@@ -208,25 +209,36 @@ const modes = CONTENT_MODES
 const bands = SCREEN_BANDS
 const addons = ref<any[]>(ADDONS)
 
-// 计价取数与下单页同模式（pages/order/create.vue loadPricing）：store 缓存优先，未命中再请求。
+// 计价取数与下单页同模式（pages/order/create.vue loadPricing）：缓存先渲染、随后台重取。
+// 缓存只用于「即时渲染」不再短路返回：管理端改价（如停用某时长）后回到本页必须看到最新价目，
+// 之前命中缓存直接 return，导致整个会话停留在旧价目上（2026-11-22 用户实测踩中）。
 function applyRules(d: Record<string, any> | null): void {
   const r = d && d.priceRules
   if (!r) return
-  if (Array.isArray(r.tiers) && r.tiers.length) tiers.value = r.tiers
-  if (Array.isArray(r.durations) && r.durations.length) durations.value = r.durations
-  if (Array.isArray(r.addons) && r.addons.length) addons.value = r.addons
-}
-onMounted(() => {
-  if (store.pricing) {
-    applyRules(store.pricing)
-    return
+  // 后端成功返回的数组如实生效，含空数组（= 管理端停用/清空该组，H5 不许再拿本地兜底顶上）；
+  // 字段整体缺失只发生在 compose 的 /pricing/public 子请求失败回落 mock 时，那时才保留本地兜底。
+  if (Array.isArray(r.tiers)) tiers.value = r.tiers
+  if (Array.isArray(r.durations)) durations.value = r.durations
+  if (Array.isArray(r.addons)) addons.value = r.addons
+  // 草稿里存的选择被管理端停用后（如 10 分钟被关）不再存在于选项里，
+  // 归位到第一个可选时长，避免页面处于「无选中、小计不含时长」的含糊状态。
+  if (durations.value.length && !durations.value.some((x: any) => x.minutes === need.duration)) {
+    need.duration = durations.value[0].minutes
   }
+}
+function refreshPricing(): void {
   get<Record<string, any>>('/config/pricing')
     .then((d) => {
       store.pricing = d
       applyRules(d)
     })
     .catch(() => {})
+}
+// onShow 而非 onMounted：uni-app H5 页面栈里返回本页不重新 mount，
+// onShow 每次页面可见都触发，保证长会话里也能拿到管理端最新价目。
+onShow(() => {
+  if (store.pricing) applyRules(store.pricing)
+  refreshPricing()
 })
 
 // 输入框保留用户的原始字符串：失焦 / 下一步才写回草稿，避免边输边触发下游重算。
