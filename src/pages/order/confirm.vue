@@ -150,8 +150,7 @@ const priceLines = computed<PriceLine[]>(() => {
       label: `定制文字「${f.customText}」`,
       amount: r ? r.customTextPrice : 2000,
     })
-  if (f.customLogo)
-    lines.push({ label: 'LOGO/图片定制', amount: r ? r.customLogoPrice : 5000 })
+  if (f.customLogo) lines.push({ label: 'LOGO/图片定制', amount: r ? r.customLogoPrice : 5000 })
   for (const k of (f.addons || []) as string[]) {
     const a = r && r.addons.find((x: any) => x.key === k)
     lines.push({ label: ADDON_NAMES[k] || k, amount: a ? a.price : 0 })
