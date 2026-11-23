@@ -4,6 +4,7 @@
 import { reactive, watch } from 'vue'
 import type { Venue } from '@/services/venue'
 import { planOf, callBackend } from '@/services/backend'
+import { handleAuthExpired } from '@/utils/auth-expired'
 import { API_MODE } from '@/config/env'
 import { judge } from '@/mock/engines/judge.js'
 import { quote as calcQuote } from '@/mock/engines/pricing.js'
@@ -174,8 +175,18 @@ async function persistApply(a: ApplyDraft): Promise<void> {
   const plan = draftBackendPlan()
   if (!plan) return
   try {
-    await callBackend('PUT', plan, { payload: JSON.stringify(a) }, store.token)
-  } catch (e) {
+    const env = await callBackend('PUT', plan, { payload: JSON.stringify(a) }, store.token)
+    // 40100 是登录过期的全局信号：落库本身可静默降级，但必须让用户看到并回到登录页，
+    // 否则「界面还显示已登录、请求却一直被拒」（2026-11-23 用户反馈）。
+    if (env && env.code === 40100) {
+      handleAuthExpired()
+      return
+    }
+  } catch (e: any) {
+    if (e && e.code === 40100) {
+      handleAuthExpired()
+      return
+    }
     console.warn('[草稿落库失败，本地仍保留]', e)
   }
 }
@@ -219,6 +230,10 @@ export async function restoreApplyFromServer(): Promise<void> {
   if (!plan) return
   try {
     const env = await callBackend('GET', plan, {}, store.token)
+    if (env && env.code === 40100) {
+      handleAuthExpired()
+      return
+    }
     if (!env || env.code !== 0 || !env.data || !env.data.payload) return
     const d = JSON.parse(env.data.payload)
     if (!d || typeof d !== 'object') return
