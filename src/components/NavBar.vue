@@ -63,29 +63,31 @@ const dockStep = (() => {
 })()
 
 /**
- * 返回（用户报告：预约表单里点返回直接退出到首页，而不是回上一步）。
- * 根因：只看了页栈长度。从「我的预约 · 继续办理」进入、或刷新页面后，页栈里可能只剩当前一页，
- * `pages.length <= 1` 就 reLaunch 首页 —— 于是第 3/4 步点返回会跳到首页，而不是第 2/3 步。
+ * 返回（2026-11-25 用户拍板：申请流程页点返回 = 退出预约，而不是回上一步）。
+ * 历史：最初只看页栈长度（退出到首页）→ 改成「回上一步」→ 用户确认要回「退出预约」，
+ * 最终语义定版：流程页返回 = 离开整个申请流程。
  *
- * 现在的规则：申请流程页（APPLY_PAGES）里，返回 = 回上一步的申请页；
- *   1) 上一页确实是上一个申请步骤（正常走流程压栈）→ navigateBack，保留浏览历史；
- *   2) 否则（刷新后只有一页、或从「我的预约」直接跳进来的）→ redirectTo 上一步页面，几何上等价；
- *   3) 第 1 步（venue）→ 页栈还有上一页就回上一页（首页），没有就回首页。
+ * 实现：流程页之间是 navigateTo 逐层压栈的，直接 navigateBack(delta:1) 会落回上一步，
+ * 所以要从栈顶往下跳过所有申请流程页（APPLY_PAGES），回到进入流程前的页面
+ * （从首页进的回首页，从「我的预约」进的回我的预约）；整个栈都是流程页（刷新后）则 reLaunch 首页。
+ * 已填内容实时存在 apply 草稿里，退出不丢，可从「继续上次填写」续填。
  */
 function back() {
   const ps = typeof getCurrentPages === 'function' ? getCurrentPages() : []
   const cur = pageName(ps.length ? ps[ps.length - 1].route || '' : '')
-  const prev = pageName(ps.length > 1 ? ps[ps.length - 2].route || '' : '')
   const i = APPLY_PAGES.indexOf(cur)
   if (i >= 0) {
-    if (prev && APPLY_PAGES.indexOf(prev) >= 0) {
-      uni.navigateBack({ delta: 1 })
+    let n = 0
+    for (let k = ps.length - 1; k >= 0; k--) {
+      if (APPLY_PAGES.indexOf(pageName(ps[k].route || '')) >= 0) n++
+      else break
+    }
+    if (n > 0 && n < ps.length) {
+      uni.navigateBack({ delta: n })
       return
     }
-    if (i > 0) {
-      uni.redirectTo({ url: '/pages/apply/' + APPLY_PAGES[i - 1] })
-      return
-    }
+    uni.reLaunch({ url: '/pages/index/index' })
+    return
   }
   if (ps.length > 1) {
     uni.navigateBack({ delta: 1 })
