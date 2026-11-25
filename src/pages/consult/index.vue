@@ -102,7 +102,14 @@ import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import NavBar from '@/components/NavBar.vue'
 import WxAuthSheet from '@/components/WxAuthSheet.vue'
-import { store, resetApply, restoreFromConsult, isLoggedIn } from '@/store'
+import {
+  store,
+  resetApply,
+  restoreFromConsult,
+  isLoggedIn,
+  applyInProgress,
+  resumeApplyUrl,
+} from '@/store'
 import { beginLogin, requireLogin } from '@/services/auth'
 import { getSilent } from '@/utils/request'
 import { isActive, fmtStamp } from '@/mock/engines/consult.js'
@@ -163,6 +170,25 @@ function toggle(id: string) {
 const canContinue = (c: Consult) => isActive(c)
 
 function toApply(c: Consult) {
+  // 恢复这张单会用咨询单内容覆盖本地草稿（restoreFromConsult 直接赋值 + step=5）。
+  // 本地还有填到一半、未提交的申请时必须先确认，否则用户第 2 步填的内容被静默冲掉
+  // （2026-11-25 用户：点继续办理进来看到的不是自己之前的单）。
+  if (applyInProgress()) {
+    uni.showModal({
+      title: '继续办理这张单？',
+      content: `本地有一份未提交的填写草稿（已选场地），恢复后会被这张单覆盖。确认继续办理 ${c.id} 吗？`,
+      confirmText: '覆盖并继续',
+      success: (r) => {
+        if (!r.confirm) return
+        doRestore(c)
+      },
+    })
+    return
+  }
+  doRestore(c)
+}
+
+function doRestore(c: Consult) {
   restoreFromConsult(c)
   uni.navigateTo({ url: '/pages/apply/consult' })
 }
@@ -185,9 +211,13 @@ function goLogin() {
 }
 
 // 空态的「去预约表演」直接进预约表单，不要绕回首页（原来 reLaunch 首页，用户还得再点一次）。
-// 空态说明还没有咨询单，草稿也一并重置（含删服务端草稿），从第 1 步重新开始。
+// 空态说明还没有已提交的咨询单；但本地可能有填到一半的草稿——有就续填，没有才从第 1 步开始。
 function goApply() {
   if (!requireLogin('/pages/apply/venue')) return
+  if (applyInProgress()) {
+    uni.navigateTo({ url: resumeApplyUrl() })
+    return
+  }
   resetApply()
   uni.navigateTo({ url: '/pages/apply/venue' })
 }

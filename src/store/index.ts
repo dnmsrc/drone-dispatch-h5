@@ -276,11 +276,32 @@ export const APPLY_PAGES = [
   'need',
   'date',
   'quote',
+  'venue',
+  'need',
+  'date',
+  'quote',
   'consult',
   'contract',
   'pay',
   'progress',
 ]
+
+/**
+ * 填写中的草稿（未提交咨询单、有实质内容）：各「预约」入口应当续填而不是开新单。
+ * 2026-11-25 用户：走到第 2 步后从别的入口进来，看到的不该是旧单/新流程——草稿还在就要续填。
+ * 判定：还没提交咨询单（a.consult 为空），且已完成第 1 步（选了场地）。
+ * 只停在场地页没选场地的草稿与全新申请等价，不算「填写中」，开新单不丢内容。
+ */
+export function applyInProgress(): boolean {
+  const a = store.apply
+  return !a.consult && !!a.venue
+}
+
+/** 续填入口：按草稿进度跳对应步骤页。step 钳在 1–4（申请单填写段）；5 起已越出续填范围 */
+export function resumeApplyUrl(): string {
+  const step = Math.min(Math.max(store.apply.step || 1, 1), 4)
+  return `/pages/apply/${APPLY_PAGES[step - 1]}`
+}
 
 export function ensureApply(): ApplyDraft {
   if (!store.apply) store.apply = newApply()

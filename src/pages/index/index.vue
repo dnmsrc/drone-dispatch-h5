@@ -98,9 +98,14 @@
           {{ active?.performDate }} {{ active?.timeSlot }} · {{ active?.venue?.name }}
         </text>
         <text class="ask-tip">
-          重新申请会进入新的填写流程；新单提交那一刻，这张单会被自动废弃。
+          {{
+            hasDraft
+              ? '你还有一份填到一半的申请草稿，可以直接续填；重新申请会清掉它。'
+              : '重新申请会进入新的填写流程；新单提交那一刻，这张单会被自动废弃。'
+          }}
         </text>
         <view class="ask-acts">
+          <button v-if="hasDraft" class="ghost-btn half" @click="resumeDraft">继续上次填写</button>
           <button class="ghost-btn half" @click="lookActive">查看我的预约</button>
           <button class="pb-inline half" @click="reApply">重新申请</button>
         </view>
@@ -119,7 +124,7 @@ import DroneLogo from '@/components/DroneLogo.vue'
 import TabBar from '@/components/TabBar.vue'
 import WxAuthSheet from '@/components/WxAuthSheet.vue'
 import { get, getSilent } from '@/utils/request'
-import { store, newApply, resetApply, isLoggedIn } from '@/store'
+import { store, newApply, resetApply, isLoggedIn, applyInProgress, resumeApplyUrl } from '@/store'
 import { requireLogin } from '@/services/auth'
 import { photo } from '@/mock/media'
 
@@ -226,6 +231,12 @@ async function goCreate(drones?: number) {
       // 网络/未登录：当作没有进行中的单，正常进流程
     }
   }
+  // 没有已提交的进行中单时，还要看本地草稿：填到一半（已选场地、未提交）的申请直接续填，
+  // 不能 startApply 把它清掉——2026-11-25 用户：走到第 2 步再进来，不该被当成新流程重新开始。
+  if (applyInProgress()) {
+    uni.navigateTo({ url: resumeApplyUrl() })
+    return
+  }
   startApply()
 }
 
@@ -241,6 +252,14 @@ function startApply() {
 function lookActive() {
   askShow.value = false
   goMine()
+}
+
+// 有进行中咨询单时弹窗里的第三个选项：草稿填到一半就不必丢弃，直接续填
+const hasDraft = computed(() => applyInProgress())
+
+function resumeDraft() {
+  askShow.value = false
+  uni.navigateTo({ url: resumeApplyUrl() })
 }
 
 function reApply() {
