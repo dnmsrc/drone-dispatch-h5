@@ -417,15 +417,21 @@ onShow(() => {
 }
 .ask-acts {
   display: flex;
+  flex-wrap: wrap;
   gap: 16rpx;
   margin-top: 16rpx;
 }
 .half {
-  flex: 1;
+  flex: 1 1 calc(50% - 16rpx);
   min-height: 88rpx;
   border-radius: 999rpx;
   font-size: var(--fs-3);
   font-weight: var(--fw-bold);
+  white-space: nowrap;
+}
+/* 主按钮独占一行：三枚按钮挤一行时 6 字文案会换行折行，观感差 */
+.ask-acts .pb-inline {
+  flex-basis: 100%;
 }
 .ghost-btn {
   border: 2rpx solid var(--primary);
