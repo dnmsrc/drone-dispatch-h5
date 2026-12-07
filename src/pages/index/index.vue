@@ -85,7 +85,6 @@
       </scroll-view>
     </view>
 
-    <view class="tip">演示环境 · 本地静态数据</view>
     <view style="height: 140rpx"></view>
     <TabBar current="home" />
 
@@ -158,21 +157,29 @@ const ico = (p: string) =>
   `<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="#4A6CF7" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg">${p}</svg>`
 
 const tiers = ref<Tier[]>([])
+// 服务流程按真实链路走：先提交申请，客服核价判风险，签约后才付款，演出后验收结项。
+// 不能写成「在线支付 → 商户接单」——那是先付钱后派单的自助模式，与「用户不能自助下单」相悖。
 const flows: Flow[] = [
   {
-    name: '选择方案',
-    desc: '架次/图案/日期',
+    name: '提交申请',
+    desc: '场地/档期/需求',
     icon: ico('<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>'),
   },
   {
-    name: '在线支付',
-    desc: '微信/支付宝',
-    icon: ico('<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18"/>'),
+    name: '客服核价',
+    desc: '风险判定/报价',
+    icon: ico('<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>'),
   },
-  { name: '商户接单', desc: '专业团队筹备', icon: ico('<path d="M20 6 9 17l-5-5"/>') },
   {
-    name: '惊艳表演',
-    desc: '点亮夜空',
+    name: '签约付款',
+    desc: '电子合同/里程碑',
+    icon: ico(
+      '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/>',
+    ),
+  },
+  {
+    name: '演出验收',
+    desc: '现场回传/尾款',
     icon: ico(
       '<path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>',
     ),
