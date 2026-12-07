@@ -9,10 +9,33 @@
         <button class="pb-inline" @click="goLogin">去登录</button>
       </view>
 
-      <!-- 空态：还没有提交过咨询单 -->
-      <view v-else-if="!loading && !list.length" class="card sec gate">
-        <text class="g-t">还没有预约申请</text>
-        <text class="g-s">提交咨询单后，客服受理进度、派单与报价区间都会出现在这里</text>
+      <!-- 填写中的草稿：还没提交咨询单，但已经动过手。数据来自 store.apply（本地 + 服务端草稿），
+           不需要任何新接口；提交后 a.consult 有值，applyInProgress() 转 false，这条自动消失 -->
+      <view v-if="draft" class="card sec item">
+        <view class="it-head">
+          <view class="ih-left">
+            <text class="ih-no">申请草稿</text>
+            <text class="ih-sub">{{ draft.head }}</text>
+          </view>
+          <text class="ih-status wait">填写中</text>
+        </view>
+        <view class="it-meta">
+          <text class="im-k">规模与内容</text>
+          <text class="im-v">{{ draft.needText }}</text>
+        </view>
+        <view class="it-meta">
+          <text class="im-k">已填到</text>
+          <text class="im-v">第 {{ draft.step }} 步</text>
+        </view>
+        <view class="it-acts">
+          <button class="pb-inline half" @click="resumeDraft">继续填写</button>
+        </view>
+      </view>
+
+      <!-- 空态：既没有填写中的草稿，也没有提交过的咨询单 -->
+      <view v-else-if="!loading && !list.length && !draft" class="card sec gate">
+        <text class="g-t">还没有预约</text>
+        <text class="g-s">填写中的申请和提交后的受理进度，都会出现在这里</text>
         <button class="pb-inline" @click="goApply">去预约表演</button>
       </view>
 
@@ -96,8 +119,10 @@
 </template>
 
 <script setup lang="ts">
-// 我的预约：数据全部来自 Mock /consults/mine，不读本地草稿（换设备、清缓存后仍看得到）。
-// 页面只做两件事：看进度、继续办理（把这张单恢复进流程）。
+// 我的预约：两块内容各走各的数据源 —
+// ① 已提交的预约（咨询单）来自 /consults/mine，客服受理进度、派单、报价都挂在这里；
+// ② 填写中的草稿直接读 store.apply（本地 sessionStorage + 服务端 /apply-draft 双写，跨设备可续）。
+// 原来只列 ①，用户填到一半退出来会看到「还没有预约申请」，以为白填了。
 import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import NavBar from '@/components/NavBar.vue'
@@ -139,6 +164,25 @@ const list = ref<Consult[]>([])
 const loading = ref(false)
 const expanded = ref<Record<string, boolean>>({})
 const logged = computed(() => isLoggedIn())
+
+// 填写中的草稿：有场地、还没产出咨询单，才算「进行中」（与 applyInProgress 同一口径）。
+// 提交成功后 consult 有值，这条即自动消失，不会和下方已提交的单重复出现。
+const draft = computed(() => {
+  if (!logged.value || !applyInProgress()) return null
+  const a = store.apply
+  const v: Record<string, any> = a.venue || {}
+  const need: Record<string, any> = a.need || {}
+  return {
+    step: a.step || 1,
+    head: [v.name, a.date, a.slot].filter(Boolean).join(' · ') || '尚未选择场地',
+    needText: `${need.droneCount ?? 0} 架 · ${need.duration ?? 0} 分钟 · 观众 ${need.audience ?? 0} 人`,
+  }
+})
+
+function resumeDraft() {
+  // 续填按草稿当前步跳转（step 钳在 1–4，合同/付款段必须从报价重新走）
+  uni.navigateTo({ url: resumeApplyUrl() })
+}
 
 function statusCls(c: Consult) {
   if (['PENDING', 'RECEIVED'].includes(c.status)) return 'wait'

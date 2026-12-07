@@ -380,6 +380,18 @@ function payload(force: boolean) {
       checks: judgment.checks,
     },
     quote: { total: quoteTotal, fee },
+    // 用户已确认的重大条款随单提交：订单侧要能自证「提示与说明义务已尽」。
+    // 只留在本地/服务端草稿里，换设备或客服在管理端受理时就查不到这笔单确认过什么。
+    // 字段与 acks 的留痕结构对齐（版本 + 条款号 + 触点 + 时间 + 账号 + 内容哈希）。
+    acks: ((store.apply && store.apply.acks) || []).map((e: any) => ({
+      v: e.v,
+      clause: e.clause,
+      risk: e.risk,
+      touch: e.touch,
+      at: e.at,
+      user: e.user,
+      hash: e.hash,
+    })),
     reasons,
     note: note.value,
     abandonActive: !!force,
